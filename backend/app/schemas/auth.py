@@ -3,6 +3,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
+from app.schemas.password import validate_password_strength
 from app.schemas.stripe_billing import BillingCycle, CommercialPlanCode
 
 
@@ -85,15 +86,7 @@ class RegisterRequest(BaseModel):
     @field_validator("password")
     @classmethod
     def password_min_length(cls, v: str) -> str:
-        if len(v) < 12:
-            raise ValueError("Le mot de passe doit contenir au moins 12 caractères")
-        if not any(char.isupper() for char in v):
-            raise ValueError("Le mot de passe doit contenir au moins une majuscule")
-        if not any(char.isdigit() for char in v):
-            raise ValueError("Le mot de passe doit contenir au moins un chiffre")
-        if not any(not char.isalnum() for char in v):
-            raise ValueError("Le mot de passe doit contenir au moins un caractère spécial")
-        return v
+        return validate_password_strength(v)
 
 
 class TokenResponse(BaseModel):

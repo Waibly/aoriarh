@@ -1,5 +1,6 @@
 "use client";
 
+import { PASSWORD_MIN_LENGTH, PASSWORD_RULES } from "@/lib/password-rules";
 import { useErrorState } from "@/hooks/use-error-state";
 
 import { useEffect, useState } from "react";
@@ -422,8 +423,11 @@ function ChangePasswordDialog({
       setError("Les mots de passe ne correspondent pas");
       return;
     }
-    if (newPassword.length < 6) {
-      setError("Le nouveau mot de passe doit faire au moins 6 caractères");
+    const missing = PASSWORD_RULES.filter((rule) => !rule.test(newPassword));
+    if (missing.length > 0) {
+      setError(
+        `Le nouveau mot de passe doit contenir au moins : ${missing.map((rule) => rule.label).join(", ")}`,
+      );
       return;
     }
     setSubmitting(true);
@@ -474,7 +478,7 @@ function ChangePasswordDialog({
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               required
-              minLength={6}
+              minLength={PASSWORD_MIN_LENGTH}
             />
           </div>
           <div className="space-y-2">
@@ -485,7 +489,7 @@ function ChangePasswordDialog({
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               required
-              minLength={6}
+              minLength={PASSWORD_MIN_LENGTH}
             />
           </div>
           {error && <p className="text-sm text-destructive">{error}</p>}

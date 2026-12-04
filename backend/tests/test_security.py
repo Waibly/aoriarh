@@ -15,7 +15,7 @@ async def test_register_password_too_short(client: AsyncClient) -> None:
         json={"email": "a@test.com", "password": "Short1!", "full_name": "Test"},
     )
     assert res.status_code == 422
-    assert "12 caractères" in res.json()["detail"][0]["msg"]
+    assert "8 caractères" in res.json()["detail"][0]["msg"]
 
 
 @pytest.mark.asyncio
@@ -167,3 +167,12 @@ async def test_regular_user_cannot_list_all_documents(
 async def test_unauthenticated_cannot_access_api(client: AsyncClient) -> None:
     res = await client.get("/api/v1/users/me")
     assert res.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_register_password_eight_chars_accepted(client: AsyncClient) -> None:
+    res = await client.post(
+        "/api/v1/auth/register",
+        json={"email": "eight@test.com", "password": "Court1!x", "full_name": "Test"},
+    )
+    assert res.status_code == 201
