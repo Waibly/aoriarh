@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.12.16-slim
 
 WORKDIR /app
 
@@ -9,9 +9,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libgdk-pixbuf-2.0-0 libffi8 libcairo2 shared-mime-info fonts-dejavu \
     && rm -rf /var/lib/apt/lists/*
 
-COPY pyproject.toml .
-RUN python -m pip install --no-cache-dir --upgrade "pip>=26.1.2" "setuptools>=83.0" \
-    && pip install --no-cache-dir . \
+COPY pyproject.toml constraints.txt ./
+RUN python -m pip install --no-cache-dir "pip==26.3" "setuptools==84.2.1" \
+    && pip install --no-cache-dir -c constraints.txt . \
     && python -c "import pymupdf; import pymupdf4llm"
 
 # Pre-download the BM25 model so the worker never depends on HuggingFace
