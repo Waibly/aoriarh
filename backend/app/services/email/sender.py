@@ -35,6 +35,7 @@ async def send_email(
     to_name: str | None,
     subject: str,
     html_content: str,
+    reply_to: str | None = None,
 ) -> bool:
     """Send a transactional email via Brevo. Returns True on success."""
     if not settings.brevo_api_key:
@@ -47,6 +48,8 @@ async def send_email(
         "subject": subject,
         "htmlContent": html_content,
     }
+    if reply_to:
+        payload["replyTo"] = {"email": reply_to}
 
     async with httpx.AsyncClient() as client:
         response = await client.post(

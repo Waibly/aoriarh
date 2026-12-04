@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from html import escape
 
 from app.core.config import settings
@@ -689,4 +689,113 @@ def render_invite_plan_assigned_email(
         content=content,
         year=datetime.now().year,
     )
+    return subject, html
+
+
+# ---------------------------------------------------------------------------
+# Bienvenue : envoyé quand l'inscription self-service se termine (création de
+# la première organisation du compte). Les exemples montrent ce que l'outil
+# sait faire, pas des questions que tout RH connaît déjà.
+# ---------------------------------------------------------------------------
+_WELCOME_RECAP_STYLE = (
+    "background:#f5f3ff; border-radius:8px; padding:14px 18px; margin:18px 0; "
+    "font-size:14px; color:#3f3f46; line-height:1.7;"
+)
+_WELCOME_EXAMPLE_STYLE = (
+    "border-left:3px solid #652BB0; background:#faf8ff; padding:10px 14px; "
+    "margin:0 0 10px 0; border-radius:0 6px 6px 0;"
+)
+
+
+def _welcome_example(title: str, question: str) -> str:
+    return (
+        f'<div style="{_WELCOME_EXAMPLE_STYLE}">'
+        f'<div style="font-weight:600; color:#652BB0; font-size:14px;">{escape(title)}</div>'
+        f'<div style="font-size:14px; color:#3f3f46; margin-top:2px;">{escape(question)}</div>'
+        "</div>"
+    )
+
+
+def render_welcome_email(
+    full_name: str,
+    email: str,
+    organisation_name: str,
+    convention_label: str | None,
+    trial_ends_at: datetime | None,
+    google_login: bool,
+    now: datetime,
+) -> tuple[str, str]:
+    """Return (subject, html_body) for the welcome email sent after signup."""
+    subject = "Bienvenue sur AORIA RH, votre compte est prêt"
+    first_name = (full_name or "").strip().split(" ")[0]
+    greeting = f"Bienvenue, {escape(first_name)} !" if first_name else "Bienvenue !"
+
+    login_line = (
+        "Connexion : <strong>avec votre compte Google</strong>"
+        if google_login
+        else f"Identifiant : <strong>{escape(email)}</strong>"
+    )
+    recap = [f"<div>{login_line}</div>"]
+    recap.append(f"<div>Organisation : <strong>{escape(organisation_name)}</strong></div>")
+    if convention_label:
+        recap.append(
+            f"<div>Convention collective : <strong>{escape(convention_label)}</strong></div>"
+        )
+    if trial_ends_at is not None:
+        recap.append(
+            "<div>Essai gratuit jusqu'au "
+            f"<strong>{_format_french_date(trial_ends_at)}</strong></div>"
+        )
+
+    # Date de début réaliste : 5 semaines avant l'envoi, pour que le renouvellement
+    # de l'essai reste une vraie question au moment où le mail est lu.
+    start = now - timedelta(weeks=5)
+    start_label = f"{start.day} {_FRENCH_MONTHS[start.month - 1]}"
+    examples = [
+        _welcome_example(
+            "Calculer une indemnité",
+            "« Un salarié demande une rupture conventionnelle. 5 ans d'ancienneté, "
+            "2 800 € brut par mois. Combien ça me coûte au minimum ? »",
+        ),
+        _welcome_example(
+            "Trouver la date exacte d'un délai",
+            f"« Une salariée a commencé le {start_label} avec 2 mois d'essai. "
+            "Peut-on renouveler, et jusqu'à quelle date au plus tard ? »",
+        ),
+    ]
+    if convention_label:
+        first_ccn = convention_label.split(", ")[0]
+        examples.append(
+            _welcome_example(
+                "Appliquer votre convention collective",
+                "« Un salarié est en arrêt maladie depuis 10 jours. Que prévoit la "
+                f"convention {first_ccn} pour le maintien de son salaire ? »",
+            )
+        )
+    examples += [
+        _welcome_example(
+            "Relire un document",
+            "Joignez un contrat de travail : « Y a-t-il des clauses manquantes, "
+            "illégales ou contraires à notre convention ? »",
+        ),
+        _welcome_example(
+            "Rédiger un courrier",
+            "« Rédige un avertissement pour un salarié arrivé 5 fois en retard ce "
+            "mois-ci, malgré un rappel oral. »",
+        ),
+    ]
+
+    chat_url = f"{settings.frontend_url.rstrip('/')}/chat"
+    content = f"""\
+<h2 style="margin-top:0; color:#652BB0; font-size:20px;">{greeting}</h2>
+<p style="{_TEXT_STYLE}">Votre inscription est bien enregistrée. Votre compte est prêt et vous pouvez poser vos questions dès maintenant.</p>
+<div style="{_WELCOME_RECAP_STYLE}">{"".join(recap)}</div>
+<p style="text-align:center; margin:26px 0;"><a href="{chat_url}" style="{_BUTTON_STYLE}">Poser ma première question</a></p>
+<p style="{_TEXT_STYLE} margin-bottom:10px;">Voici ce que vous pouvez lui demander, avec un exemple à essayer :</p>
+{"".join(examples)}
+<p style="{_TEXT_STYLE} margin-top:16px;">Chaque réponse cite ses sources : Code du travail, convention collective, jurisprudence. Vous pouvez l'enregistrer en fiche pratique PDF.</p>
+<p style="{_TEXT_STYLE}">Une question sur l'outil ? Répondez simplement à ce mail, nous vous lisons.</p>
+<p style="{_TEXT_STYLE} margin-bottom:0;">À très vite,<br><strong>L'équipe Aoria RH</strong></p>
+<p style="{_SMALL_STYLE} margin-top:22px;">Vous n'êtes pas à l'origine de cette inscription ? Répondez à ce mail et nous supprimerons le compte.</p>"""
+    html = BASE_TEMPLATE.format(subject=subject, content=content, year=now.year)
     return subject, html

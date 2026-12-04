@@ -1,5 +1,6 @@
 import logging
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
 from qdrant_client.models import FieldCondition, Filter, FilterSelector, MatchValue
@@ -24,9 +25,14 @@ from app.schemas.organisation import (
     OrganisationCreate,
     OrganisationUpdate,
 )
+from app.services.email.welcome import schedule_welcome_email
 from app.services.storage_service import StorageService
 
 logger = logging.getLogger(__name__)
+
+# Au-delà, une première organisation n'est plus une fin d'inscription (ex. compte
+# dont toutes les organisations ont été supprimées) : pas de mail de bienvenue.
+WELCOME_EMAIL_WINDOW = timedelta(days=2)
 
 
 class OrganisationService:
@@ -76,12 +82,33 @@ class OrganisationService:
         # The workspace still carries its signup placeholder: name it after
         # the first organisation, which is what the client recognises.
         owned = user.owned_account
+        welcome: dict | None = None
         if owned is not None and owned.id == account_id:
             existing = await self.db.scalar(
                 select(func.count(Organisation.id)).where(Organisation.account_id == account_id)
             )
             if not existing and owned.name == default_workspace_name(user.full_name):
                 owned.name = data.name.strip()[:255] or owned.name
+            # Première organisation d'un compte tout juste créé = fin de
+            # l'inscription. Valeurs lues avant le commit (objets expirés après).
+            created_at = owned.created_at
+            if created_at is not None and created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=UTC)
+            if (
+                not existing
+                and created_at is not None
+                and datetime.now(UTC) - created_at < WELCOME_EMAIL_WINDOW
+            ):
+                welcome = {
+                    "full_name": user.full_name or "",
+                    "email": user.email,
+                    "organisation_name": data.name.strip(),
+                    "convention_label": None
+                    if data.not_subject_to_ccn
+                    else (data.convention_collective or None),
+                    "trial_ends_at": owned.plan_expires_at if owned.plan == "gratuit" else None,
+                    "google_login": user.auth_provider == "google",
+                }
 
         org = Organisation(
             name=data.name,
@@ -113,6 +140,8 @@ class OrganisationService:
 
         await self.db.commit()
         await self.db.refresh(org)
+        if welcome is not None:
+            schedule_welcome_email(**welcome)
         return org
 
     async def list_organisations(self, user: User) -> list[Organisation]:
