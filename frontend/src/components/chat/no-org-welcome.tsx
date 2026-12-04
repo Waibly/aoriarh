@@ -1,15 +1,37 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
-import { Building2, Plus } from "lucide-react";
+import { Building2, Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useOrg } from "@/lib/org-context";
 import { OrgFormDialog } from "@/components/org-form-dialog";
 
 export function NoOrgWelcome() {
-  const { createOrganisation, canCreateOrganisation } = useOrg();
+  const { createOrganisation, canCreateOrganisation, refetchOrgs } = useOrg();
   const [createOpen, setCreateOpen] = useState(false);
+  const [checked, setChecked] = useState(false);
+
+  // An empty list may be stale (loaded just before signup created the
+  // organisation). Ask the server again before inviting a creation that the
+  // trial limit would refuse. Silent: the chat page must keep this screen.
+  useEffect(() => {
+    let active = true;
+    refetchOrgs({ silent: true }).finally(() => {
+      if (active) setChecked(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [refetchOrgs]);
+
+  if (!checked) {
+    return (
+      <div className="dark:bg-card flex flex-1 items-center justify-center rounded-xl bg-white">
+        <Loader2 className="text-primary h-8 w-8 animate-spin" />
+      </div>
+    );
+  }
 
   return (
     <div className="dark:bg-card animate-in fade-in flex flex-1 flex-col items-center justify-center rounded-xl bg-white px-4 duration-500">

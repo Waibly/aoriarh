@@ -23,7 +23,8 @@ interface OrgContextValue {
   currentOrg: Organisation | null;
   setCurrentOrgId: (id: string) => void;
   loading: boolean;
-  refetchOrgs: () => Promise<void>;
+  /** silent: refresh without switching the app to its loading state. */
+  refetchOrgs: (options?: { silent?: boolean }) => Promise<void>;
   workspaceName: string | null;
   setWorkspaceName: (name: string) => void;
   /** The user owns the displayed workspace and may rename it. */
@@ -90,13 +91,19 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
     [token]
   );
 
-  const fetchOrgs = useCallback(async () => {
+  const orgsRequest = useRef(0);
+
+  const fetchOrgs = useCallback(async (options?: { silent?: boolean }) => {
     if (!token) {
       return;
     }
-    setLoading(true);
+    // A list requested before a later change (e.g. the signup that creates the
+    // first organisation) must never overwrite the newer answer.
+    const request = ++orgsRequest.current;
+    if (!options?.silent) setLoading(true);
     try {
       const orgs = await apiFetch<Organisation[]>("/organisations/", { token });
+      if (request !== orgsRequest.current) return;
       setOrganisations(orgs);
 
       const savedId = localStorage.getItem(STORAGE_KEY);
@@ -111,11 +118,12 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
         localStorage.removeItem(STORAGE_KEY);
       }
     } catch {
+      if (request !== orgsRequest.current) return;
       // Network error or 401 (handled by apiFetch) — show empty state
       setOrganisations([]);
       setCurrentOrgIdState(null);
     } finally {
-      setLoading(false);
+      if (request === orgsRequest.current) setLoading(false);
     }
   }, [token]);
 
@@ -141,6 +149,8 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
         token
       );
       if (data.profil_metier) setProfilMetier(data.profil_metier);
+      orgsRequest.current += 1;
+      setLoading(false);
       setOrganisations((previous) => [
         ...previous.filter((item) => item.id !== org.id),
         org,

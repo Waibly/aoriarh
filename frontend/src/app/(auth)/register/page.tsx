@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/select";
 import { DEFAULT_TERRITOIRE, PROFIL_METIER_OPTIONS } from "@/types/api";
 import { apiFetch } from "@/lib/api";
+import { useOrg } from "@/lib/org-context";
 import {
   setupOrganisation,
   type OrganisationSetupProgress,
@@ -152,6 +153,10 @@ function RegisterForm() {
   const [accountCreated, setAccountCreated] = useState(false);
   const [organisationReady, setOrganisationReady] = useState(false);
   const setupProgress = useRef<OrganisationSetupProgress>({});
+  // The app-wide organisation list may have been loaded at sign-in, before the
+  // organisation existed: reload it before leaving, or /chat shows "create
+  // your first organisation" and the trial limit then refuses it.
+  const { refetchOrgs } = useOrg();
   const registration = useRef<{
     access_token: string;
     checkout_url?: string | null;
@@ -226,6 +231,7 @@ function RegisterForm() {
         setupProgress.current
       );
       setOrganisationReady(true);
+      await refetchOrgs({ silent: true });
       await redeemPendingPlan(token);
       const plan = readCookie("aoria_signup_plan");
       const cycle = readCookie("aoria_signup_cycle");
@@ -343,6 +349,7 @@ function RegisterForm() {
         ));
         setOrganisationReady(true);
       }
+      await refetchOrgs({ silent: true });
       await redeemPendingPlan(token);
       if (registration.current?.checkout_url) {
         window.location.href = registration.current.checkout_url;
