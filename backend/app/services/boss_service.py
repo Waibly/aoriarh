@@ -230,10 +230,33 @@ class BossService:
                     paths.append(parsed.path)
         if len(paths) > _MAX_VERSION_NOTES:
             raise ValueError("Too many BOSS version notes: page left unchanged")
-        return [
-            {"url": BOSS_BASE_URL + path, "source_html": await self._fetch(client, path)}
-            for path in paths
-        ]
+        notes = []
+        for path in paths:
+            note = await self._fetch_version_note(client, path)
+            if note:
+                notes.append(note)
+        return notes
+
+    async def _fetch_version_note(self, client: httpx.AsyncClient, path: str) -> dict | None:
+        """One linked note; a broken link must not freeze the page itself.
+
+        Dec. 2026: the BOSS linked its 1 December note with ``actualites-boss/``
+        doubled (404), which left 4 pages at their November version for days.
+        The duplicated segment is retried once without the doubling; a note
+        still missing is left out (and logged) rather than blocking the page.
+        """
+        candidates = [path]
+        deduplicated = re.sub(r"/([^/]+)/\1/", r"/\1/", path)
+        if deduplicated != path:
+            candidates.append(deduplicated)
+        for candidate in candidates:
+            try:
+                html = await self._fetch(client, candidate)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("BOSS: note de version introuvable %s: %s", candidate, exc)
+                continue
+            return {"url": BOSS_BASE_URL + candidate, "source_html": html}
+        return None
 
     # ---- Parsing HTML ----
 

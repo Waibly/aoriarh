@@ -4,6 +4,7 @@ from datetime import date
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
+import httpx
 import pytest
 
 from app.services.boss_service import BossService, BossSyncResult
@@ -123,6 +124,28 @@ async def test_version_notes_keep_official_linked_source():
     assert len(notes) == 1
     assert notes[0]["source_html"] == "Original future publication"
     service._fetch.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_broken_version_note_link_does_not_block_page():
+    """Doubled segment (BOSS, Dec. 2026) is retried; a dead note is left out."""
+    base = "/portail/accueil/actualites-boss-et-rescrits"
+    good = f"{base}/actualites-boss/2026/decembre/maj.html"
+
+    async def fake_fetch(_client, path):
+        if path == good:
+            return "Note du 1er décembre"
+        raise httpx.HTTPStatusError("404", request=Mock(), response=Mock())
+
+    service = BossService()
+    service._fetch = AsyncMock(side_effect=fake_fetch)
+    html = (
+        f'<div class="bloc_notes_version"><a href="{base}/actualites-boss/'
+        f'actualites-boss/2026/decembre/maj.html">Doublé</a>'
+        f'<a href="{base}/disparue.html">Morte</a></div>'
+    )
+    notes = await service._fetch_version_notes(Mock(), html)
+    assert notes == [{"url": "https://boss.gouv.fr" + good, "source_html": "Note du 1er décembre"}]
 
 
 @pytest.mark.parametrize(
