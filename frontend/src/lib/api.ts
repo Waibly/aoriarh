@@ -8,6 +8,10 @@ export const API_BASE_URL =
  * a frozen request surfaces as an error instead of an endless spinner. */
 const DEFAULT_TIMEOUT_MS = 30_000;
 
+/** Envoi d'un document lu sur le moment par le serveur : un PDF long (100 pages)
+ * prend environ une minute à lire. 5 min laissent de la marge sans spinner infini. */
+export const DOCUMENT_READ_TIMEOUT_MS = 300_000;
+
 type FetchOptions = RequestInit & {
   token?: string;
   /** Délai avant les en-têtes de réponse ; défaut DEFAULT_TIMEOUT_MS. */

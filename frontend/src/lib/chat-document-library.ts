@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api";
+import { apiFetch, DOCUMENT_READ_TIMEOUT_MS } from "@/lib/api";
 import type { ChatDocumentReference } from "@/lib/chat-api";
 
 export interface LibraryDocument {
@@ -29,6 +29,6 @@ export function searchChatLibrary(conversationId: string, token: string, search:
 export function prepareLibraryDocument(conversationId: string, token: string, document: LibraryDocument) {
   return apiFetch<ChatDocumentReference>(
     `/conversations/${conversationId}/document-library/${document.document_id}`,
-    { token, method: "POST", body: JSON.stringify({ source_sha256: document.source_sha256 }) },
+    { token, method: "POST", body: JSON.stringify({ source_sha256: document.source_sha256 }), timeoutMs: DOCUMENT_READ_TIMEOUT_MS },
   );
 }

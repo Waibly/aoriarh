@@ -1,4 +1,4 @@
-import { apiFetch, authFetch } from "@/lib/api";
+import { apiFetch, authFetch, DOCUMENT_READ_TIMEOUT_MS } from "@/lib/api";
 import type { Conversation, ConversationCaseFile } from "@/types/api";
 
 export interface Dossier {
@@ -61,12 +61,14 @@ export async function dossierOperation(
   token: string,
   suffix: string,
   body: object,
-  method = "POST"
+  method = "POST",
+  timeoutMs?: number
 ) {
   const result = await apiFetch<DossierDetail>(`/dossiers/${id}${suffix}`, {
     token,
     method,
     body: JSON.stringify(body),
+    timeoutMs,
   });
   dossierChanged();
   return result;
@@ -86,6 +88,7 @@ export async function uploadDossierDocument(
       method: "POST",
       body,
       token,
+      timeoutMs: DOCUMENT_READ_TIMEOUT_MS,
     }
   );
   if (!response.ok) {

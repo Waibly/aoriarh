@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, DOCUMENT_READ_TIMEOUT_MS } from "@/lib/api";
 import {
   dossierOperation,
   getDossier,
@@ -600,7 +600,9 @@ export function DossierContent({
                           d.id,
                           token,
                           `/documents/${doc.document_id}/prepare`,
-                          {}
+                          {},
+                          "POST",
+                          DOCUMENT_READ_TIMEOUT_MS
                         )
                       )
                     }

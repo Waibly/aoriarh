@@ -484,6 +484,11 @@ export function Conversation({
         }
         onBrowse={attachmentsEnabled ? () => setLibraryOpen(true) : undefined}
         onSend={handleSend}
+        busyLabel={
+          isUploading
+            ? "Lecture du document… jusqu’à 1 à 2 minutes pour un long document"
+            : undefined
+        }
         disabled={
           isStreaming || isUploading || !!dossier?.archived_at || !!loadError
         }

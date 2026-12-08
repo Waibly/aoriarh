@@ -21,6 +21,7 @@ export function NewConversation({ organisationId, token, onSaved }: {
   const creation = useRef<Promise<ConversationData> | null>(null);
   const [attachments, setAttachments] = useState<ChatDocumentReference[]>([]);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const working = useRef(false);
   const mounted = useRef(true);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -75,6 +76,7 @@ export function NewConversation({ organisationId, token, onSaved }: {
 
   const disabled = busy || !organisationId || !token;
   return <><WelcomeScreen disabled={disabled} attachments={attachments}
+    busyLabel={uploading ? "Lecture du document… jusqu’à 1 à 2 minutes pour un long document" : undefined}
     initialPrefill={pendingQuestion}
     onInitialPrefill={() => { clearPendingQuestion(); setPendingQuestion(null); }}
     onBrowse={draft?.document_attachments_enabled === false ? undefined : () => void run(async () => {
@@ -94,8 +96,13 @@ export function NewConversation({ organisationId, token, onSaved }: {
         if (file.size > 2 * 1024 * 1024) throw new Error("Maximum 2 Mo par pièce jointe");
         const conversation = await ensureConversation();
         checkAttachments(conversation);
-        const reference = await uploadChatDocument(conversation.id, file, token!);
-        if (mounted.current) setAttachments((current) => [...current, reference]);
+        setUploading(true);
+        try {
+          const reference = await uploadChatDocument(conversation.id, file, token!);
+          if (mounted.current) setAttachments((current) => [...current, reference]);
+        } finally {
+          if (mounted.current) setUploading(false);
+        }
       });
     }}
   />

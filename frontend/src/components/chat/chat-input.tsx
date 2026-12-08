@@ -22,6 +22,11 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 
+/** Même limite que le serveur (ChatRequest.message, max_length=5000). */
+export const MAX_MESSAGE_LENGTH = 5000;
+const LENGTH_WARNING_FROM = 4500;
+const formatCount = (n: number) => n.toLocaleString("fr-FR");
+
 export interface ChatInputHandle {
   prefill: (text: string) => void;
   openAttachments: () => void;
@@ -36,6 +41,8 @@ export interface ChatInputProps {
   onAttachmentScopeChange?: (scope: "dossier" | "conversation") => void;
   onSend: (content: string) => void | boolean | Promise<void | boolean>;
   disabled?: boolean;
+  /** Texte affiché pendant une attente (défaut : « Préparation… »). */
+  busyLabel?: string;
   onStop?: () => void;
   attachments?: ChatDocumentReference[];
   onAttach?: (file: File) => Promise<void>;
@@ -47,6 +54,7 @@ export function ChatInput({
   ref,
   onSend,
   disabled = false,
+  busyLabel = "Préparation…",
   onStop,
   attachments = [],
   onAttach,
@@ -70,6 +78,7 @@ export function ChatInput({
   const fileRef = useRef<HTMLInputElement>(null);
   const limitReached = attachments.length >= 3;
   const attachmentStates = effectiveAttachments(attachments);
+  const tooLong = value.trim().length > MAX_MESSAGE_LENGTH;
 
   useImperativeHandle(ref, () => ({
     prefill(text) {
@@ -104,7 +113,7 @@ export function ChatInput({
 
   const handleSend = useCallback(async () => {
     const trimmed = value.trim();
-    if (!trimmed || disabled) return;
+    if (!trimmed || disabled || trimmed.length > MAX_MESSAGE_LENGTH) return;
     if ((await onSend(trimmed)) === false) return;
     setValue("");
     setPrefillUndo(null);
@@ -376,7 +385,20 @@ export function ChatInput({
                   role="status"
                   className="text-muted-foreground flex items-center gap-2 text-xs"
                 >
-                  <Loader2 className="size-3.5 animate-spin" /> Préparation…
+                  <Loader2 className="size-3.5 animate-spin" /> {busyLabel}
+                </span>
+              )}
+              {value.trim().length >= LENGTH_WARNING_FROM && (
+                <span
+                  role={tooLong ? "alert" : undefined}
+                  className={cn(
+                    "text-xs",
+                    tooLong ? "text-destructive" : "text-muted-foreground"
+                  )}
+                >
+                  {tooLong
+                    ? `Message trop long : ${formatCount(value.trim().length)} / ${formatCount(MAX_MESSAGE_LENGTH)} caractères. Raccourcissez-le ou joignez le texte en document.`
+                    : `${formatCount(value.trim().length)} / ${formatCount(MAX_MESSAGE_LENGTH)} caractères`}
                 </span>
               )}
             </div>
@@ -397,7 +419,7 @@ export function ChatInput({
                 type="button"
                 size="icon"
                 onClick={() => void handleSend()}
-                disabled={disabled || !value.trim()}
+                disabled={disabled || !value.trim() || tooLong}
                 aria-label="Envoyer le message"
                 title="Envoyer"
                 className="bg-primary text-primary-foreground disabled:bg-muted disabled:text-muted-foreground size-9 shrink-0 rounded-full shadow-none disabled:opacity-100"

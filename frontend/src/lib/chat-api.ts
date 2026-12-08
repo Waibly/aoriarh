@@ -1,5 +1,5 @@
 import { reportIncident, incidentReason } from "@/lib/incidents";
-import { apiFetch, authFetch } from "@/lib/api";
+import { apiFetch, authFetch, DOCUMENT_READ_TIMEOUT_MS } from "@/lib/api";
 import type {
   Conversation,
   ConversationCaseFile,
@@ -470,11 +470,7 @@ export async function streamMessage(
   measure("headers");
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    callbacks.onError(
-      typeof body?.detail === "string"
-        ? body.detail
-        : "Une erreur est survenue lors du traitement de votre question."
-    );
+    callbacks.onError(chatRejectionMessage(response.status, body));
     return;
   }
 
@@ -588,6 +584,24 @@ export async function streamMessage(
   }
 }
 
+/** Message lisible quand le serveur refuse une question (jamais une liste technique). */
+export function chatRejectionMessage(status: number, body: unknown): string {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (typeof detail === "string") return detail;
+  if (status === 422 && Array.isArray(detail)) {
+    const tooLong = detail.some(
+      (item) =>
+        Array.isArray(item?.loc) &&
+        item.loc.includes("message") &&
+        item.type === "string_too_long"
+    );
+    if (tooLong)
+      return "Votre message dépasse 5 000 caractères. Raccourcissez-le ou joignez le texte en document.";
+    return "Votre message n’a pas pu être envoyé. Rechargez la page puis réessayez.";
+  }
+  return "Une erreur est survenue lors du traitement de votre question.";
+}
+
 export interface ChatDocumentReference {
   scope?: "dossier";
   document_id: string;
@@ -613,6 +627,7 @@ export async function uploadChatDocument(
       method: "POST",
       body,
       token,
+      timeoutMs: DOCUMENT_READ_TIMEOUT_MS,
     }
   );
   const result = await response.json();
