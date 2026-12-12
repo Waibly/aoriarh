@@ -1507,20 +1507,16 @@ class StripeService:
             if owner is None or not owner.is_active:
                 return
 
-            reasons_html = "".join(f"<li>{r}</li>" for r in reasons)
-            subject = "Downgrade AORIA RH — action requise"
-            body = f"""
-<p>Bonjour {owner.full_name},</p>
-<p>Votre abonnement vient de passer de <strong>{previous_plan}</strong> à <strong>{new_plan}</strong>.
-Votre compte contient actuellement plus d'éléments que ce que le plan <strong>{new_plan}</strong>
-autorise&nbsp;:</p>
-<ul>{reasons_html}</ul>
-<p>La création de nouveaux éléments est désormais bloquée tant que vous n'êtes pas revenu
-sous les limites. Merci de supprimer les éléments excédentaires sous 14 jours.</p>
-<p>Si vous voulez garder l'existant, vous pouvez
-<a href="{settings.frontend_url}/billing">remonter d'offre ici</a>.</p>
-"""  # noqa: E501 -- Preserve literal text.
-            await send_email(owner.email, owner.full_name, subject, body)
+            from app.services.email.templates import render_downgrade_overflow_email
+
+            subject, html = render_downgrade_overflow_email(
+                full_name=owner.full_name,
+                previous_plan=_get_plan_label(previous_plan),
+                new_plan=_get_plan_label(new_plan),
+                reasons=reasons,
+                billing_url=f"{settings.frontend_url}/billing",
+            )
+            await send_email(owner.email, owner.full_name, subject, html)
         except Exception:
             logger.exception("downgrade overflow email failed for account %s", account.id)
 

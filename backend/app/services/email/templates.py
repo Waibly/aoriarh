@@ -609,6 +609,51 @@ def render_subscription_reactivated_email(
     return subject, html
 
 
+
+DOWNGRADE_OVERFLOW_CONTENT = """\
+<h2 style="margin-top:0; color:#652BB0; font-size:20px;">Votre compte dépasse les limites de votre nouvelle offre</h2>
+<p style="color:#3f3f46; line-height:1.6;">Bonjour {full_name},</p>
+<p style="color:#3f3f46; line-height:1.6;">
+  Votre abonnement vient de passer de l'offre <strong>{previous_plan}</strong>
+  à l'offre <strong>{new_plan}</strong>. Votre compte contient actuellement plus
+  d'éléments que l'offre <strong>{new_plan}</strong> n'en autorise&nbsp;:
+</p>
+<ul style="color:#3f3f46; line-height:1.8; padding-left:20px; margin:12px 0;">
+{reasons_list}
+</ul>
+<p style="color:#3f3f46; line-height:1.6;">
+  La création de nouveaux éléments est bloquée tant que votre compte n'est pas
+  revenu sous ces limites. Merci de supprimer les éléments en trop sous 14 jours.
+</p>
+<p style="color:#3f3f46; line-height:1.6;">
+  Pour conserver l'existant, vous pouvez passer à une offre supérieure.
+</p>
+<p style="text-align:center; margin:32px 0;">
+  <a href="{billing_url}" style="display:inline-block; background-color:#652BB0; color:#ffffff; padding:14px 32px; border-radius:8px; text-decoration:none; font-weight:600; font-size:15px;">
+    Voir les offres
+  </a>
+</p>"""
+
+
+def render_downgrade_overflow_email(
+    full_name: str,
+    previous_plan: str,
+    new_plan: str,
+    reasons: list[str],
+    billing_url: str,
+) -> tuple[str, str]:
+    """Return (subject, html_body) for the email sent when a downgrade leaves too much data."""
+    subject = "Votre compte AORIA RH dépasse les limites de votre nouvelle offre"
+    content = DOWNGRADE_OVERFLOW_CONTENT.format(
+        full_name=escape(full_name or ""),
+        previous_plan=escape(previous_plan),
+        new_plan=escape(new_plan),
+        reasons_list="\n".join(f"  <li>{escape(r)}</li>" for r in reasons),
+        billing_url=escape(billing_url),
+    )
+    html = BASE_TEMPLATE.format(subject=subject, content=content, year=datetime.now().year)
+    return subject, html
+
 # ---------------------------------------------------------------------------
 # Invite plan (admin-assigned free plan)
 # ---------------------------------------------------------------------------

@@ -20,5 +20,7 @@ async def test_downgrade_notification_retains_reasons_after_exception_handler(mo
     send.assert_awaited_once()
     recipient, name, subject, body = send.await_args.args
     assert (recipient, name) == (owner.email, owner.full_name)
-    assert subject == "Downgrade AORIA RH — action requise"
+    assert subject == "Votre compte AORIA RH dépasse les limites de votre nouvelle offre"
     assert "<li>3 utilisateurs pour 1 place</li>" in body
+    assert "email-logo-white.png" in body
+    assert "/billing" in body
