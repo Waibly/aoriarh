@@ -273,6 +273,8 @@ services:
       BREVO_API_KEY: ${BREVO_API_KEY}
       BREVO_LIST_ID: ${BREVO_LIST_ID:-0}
       API_BASE_URL: ${API_BASE_URL:-https://api.aoriarh.fr}
+      # Liens et logo des emails envoyés par le worker (essai, rappels).
+      FRONTEND_URL: ${FRONTEND_URL}
       REDIS_URL: redis://redis:6379
       JUDILIBRE_CLIENT_ID: ${JUDILIBRE_CLIENT_ID:-}
       JUDILIBRE_CLIENT_SECRET: ${JUDILIBRE_CLIENT_SECRET:-}
