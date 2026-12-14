@@ -10,6 +10,7 @@ interface MessageListProps {
   messages: Message[];
   isStreaming: boolean;
   streamingStatus?: string | null;
+  streamingNotice?: string | null;
   streamingContent?: string;
   streamingSources?: MessageSource[] | null;
   onFeedback?: (messageId: string, feedback: "up" | "down" | null) => void;
@@ -19,6 +20,7 @@ export function MessageList({
   messages,
   isStreaming,
   streamingStatus,
+  streamingNotice,
   streamingContent,
   streamingSources,
   onFeedback,
@@ -74,7 +76,10 @@ export function MessageList({
           </div>
         ))}
         {(showThinking || showStatus) && (
-          <StatusIndicator step={streamingStatus ?? undefined} />
+          <StatusIndicator
+            step={streamingStatus ?? undefined}
+            notice={streamingNotice ?? undefined}
+          />
         )}
         {showStreaming && (
           <StreamingBubble
@@ -87,7 +92,13 @@ export function MessageList({
   );
 }
 
-function StatusIndicator({ step }: { step?: string }) {
+function StatusIndicator({
+  step,
+  notice,
+}: {
+  step?: string;
+  notice?: string;
+}) {
   const [elapsed, setElapsed] = useState(0);
   const [stepElapsed, setStepElapsed] = useState(0);
   useEffect(() => {
@@ -142,7 +153,8 @@ function StatusIndicator({ step }: { step?: string }) {
             {elapsed} s
           </span>
         </div>
-        {stepElapsed >= 20 && (
+        {notice && <p className="mt-1 text-xs">{notice}</p>}
+        {!notice && stepElapsed >= 20 && (
           <p className="mt-1 text-xs">
             Cette étape est toujours en cours. Vous pouvez patienter sans
             renvoyer votre question.

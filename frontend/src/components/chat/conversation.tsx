@@ -88,6 +88,7 @@ export function Conversation({
   );
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingStatus, setStreamingStatus] = useState<string | null>(null);
+  const [streamingNotice, setStreamingNotice] = useState<string | null>(null);
   const [streamingContent, setStreamingContent] = useState("");
   const [streamingSources, setStreamingSources] = useState<
     MessageSource[] | null
@@ -192,6 +193,7 @@ export function Conversation({
       sentInConversation.current = conversationId;
       setMessages((prev) => [...prev, tempUserMessage]);
       setIsStreaming(true);
+      setStreamingNotice(null);
       setStreamingContent("");
       setStreamingSources(null);
       setSearchDetails(null);
@@ -213,8 +215,9 @@ export function Conversation({
           content,
           token,
           {
-            onStatus: (step) => {
+            onStatus: (step, notice) => {
               setStreamingStatus(step);
+              if (notice) setStreamingNotice(notice);
             },
             onSearchDetails: (details) => {
               accumulatedDetails = details;
@@ -226,6 +229,7 @@ export function Conversation({
             },
             onDelta: (delta) => {
               setStreamingStatus(null); // Clear status when content starts
+              setStreamingNotice(null);
               accumulatedContent += delta;
               setStreamingContent((prev) => prev + delta);
             },
@@ -426,6 +430,7 @@ export function Conversation({
         messages={messages}
         isStreaming={isStreaming}
         streamingStatus={streamingStatus}
+        streamingNotice={streamingNotice}
         streamingContent={streamingContent}
         streamingSources={streamingSources}
         onFeedback={handleFeedback}

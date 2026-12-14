@@ -1175,6 +1175,22 @@ async def _finalize_case_answer(db, conversation_id, message_id, answer_id, prep
 
 _SLOW_GENERATION_NOTICE = "La rédaction prend plus de temps que d'habitude, désolé pour l'attente…"
 _SLOW_CONTEXT_NOTICE = "L'analyse prend plus de temps que d'habitude, merci de patienter…"
+# Prévenu dès l'envoi quand une pièce longue vient d'être jointe à la question.
+LONG_DOCUMENT_NOTICE_BYTES = 8_000
+_LONG_DOCUMENT_NOTICE = "Analyse du document : un document long peut prendre 1 à 2 minutes."
+
+
+def _long_document_attached(documents: list[dict], new_references: list | None) -> bool:
+    new_ids = {
+        str(ref["document_id"] if isinstance(ref, dict) else ref.document_id)
+        for ref in (new_references or [])
+    }
+    return any(
+        str(d.get("document_id")) in new_ids
+        and int(d.get("text_bytes") or len(str(d.get("text") or "").encode()))
+        >= LONG_DOCUMENT_NOTICE_BYTES
+        for d in documents
+    )
 
 
 async def _stream_with_idle_guard(agen, idle_timeout: float, slow_notice: float):
@@ -1640,7 +1656,10 @@ async def chat_stream(
 
             # 2b. Send status: analyzing
             initial_perf["first_status"] = (time.perf_counter() - t_total) * 1000
-            yield _sse_event("chat_status", {"step": "Prise en compte de votre situation…"})
+            first_status = {"step": "Prise en compte de votre situation…"}
+            if _long_document_attached(documents, data.document_references):
+                first_status["notice"] = _LONG_DOCUMENT_NOTICE
+            yield _sse_event("chat_status", first_status)
 
             # 3. Prepare context (steps 0-5: condensation, reformulation, search, rerank)
             # Generate a per-question UUID used as cost-tracker context_id, so

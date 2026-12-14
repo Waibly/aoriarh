@@ -417,7 +417,7 @@ export async function updateMessageFeedback(
 
 export interface StreamCallbacks {
   onSearchDetails?: (details: import("@/types/api").SearchDetails) => void;
-  onStatus?: (step: string) => void;
+  onStatus?: (step: string, notice?: string) => void;
   onSources: (sources: MessageSource[]) => void;
   onDelta: (content: string) => void;
   onCaseFileUpdated?: (event: {
@@ -500,7 +500,7 @@ export async function streamMessage(
         switch (eventType) {
           case "chat_status":
             measure("first_status");
-            callbacks.onStatus?.(parsed.step);
+            callbacks.onStatus?.(parsed.step, parsed.notice);
             break;
           case "chat_search_details":
             callbacks.onSearchDetails?.(parsed);
