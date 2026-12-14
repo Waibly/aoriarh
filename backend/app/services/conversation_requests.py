@@ -165,6 +165,13 @@ replaces_task_id reprend une tâche ouverte du dossier si la demande la poursuit
   constante sourcée. expression n'utilise que les noms de variables, des nombres,
   + - * / et des parenthèses ; chaque variable y figure par son nom, jamais par sa valeur
   recopiée (« salaire * 0.25 », pas « 3200 * 0.25 »).
+  Un calcul, une formule ou un résultat proposé par l'utilisateur est une affirmation à
+  vérifier, pas une formule sourcée : prévois une demande legal qui retrouve la règle ou la
+  formule applicable (même si elle a déjà été citée plus tôt), et ne l'exécute pas comme si elle
+  venait d'une source. La specification reprend la formule de la source ; si l'utilisateur y
+  ajoute, retire ou convertit un terme, ses valeurs restent des déclarations à contrôler.
+  Ses conclusions (« il n'a pas dépassé le plafond », « le maximum est de 210 jours ») ne sont
+  pas des faits : ne les écris ni dans question ni dans case_delta comme établies.
 
 CONTINUATION
 previous_requests est conservé par le code : ne le recopie pas. Ajoute uniquement les demandes
