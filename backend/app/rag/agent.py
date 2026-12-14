@@ -14,6 +14,7 @@ from openai import AsyncOpenAI
 
 import app.rag.config as rag_config
 from app.core.config import settings
+from app.rag import offtopic_filter
 from app.rag.access_filter import build_org_access_filter, set_current_territoire
 from app.rag.chronology import ChronologyRequest
 from app.rag.config import (
@@ -1067,6 +1068,26 @@ class RAGAgent:
                 diagnostics=selection["groups"],
             )
         trace.perf_ms["parent_expansion"] = (time.perf_counter() - t_exp) * 1000
+        if results and offtopic_filter.enabled():
+            t_off = time.perf_counter()
+            before_chars = sum(len(r.text) for r in results)
+            results, removed = await offtopic_filter.remove_off_topic(
+                self.llm,
+                search_plan.standalone_question if search_plan else query,
+                results,
+                cost_ctx={
+                    "organisation_id": self._org_id,
+                    "user_id": self._user_id,
+                    "context_id": self._conversation_id,
+                    "is_replay": self._is_replay,
+                },
+            )
+            trace.perf_ms["offtopic_filter"] = (time.perf_counter() - t_off) * 1000
+            trace.search_plan_validation["offtopic_filter"] = {
+                "removed": removed,
+                "chars_before": before_chars,
+                "chars_after": sum(len(r.text) for r in results),
+            }
         trace.parent_groups = _serialize_chunks(results, limit=len(results), text_chars=400)
         selection["status"] = "complete"
         trace.search_plan_validation["retained_in_final_sources"] = self._retained_hypothesis_refs(

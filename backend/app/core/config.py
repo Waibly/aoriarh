@@ -51,6 +51,8 @@ class Settings(BaseSettings):
 
     # Available to every organisation; global operational switch, no legacy backfill.
     document_extraction_enabled: bool = True
+    # Retrait du hors sujet évident parmi les sources avant la rédaction (coupure : false).
+    rag_offtopic_filter_enabled: bool = True
     storage_recovery_enabled: bool = False
 
     def document_extraction_enabled_for(self, organisation_id: UUID | None) -> bool:
