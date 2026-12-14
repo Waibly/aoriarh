@@ -48,6 +48,8 @@ def slack_message(row, batch=None):
     }
     cause = labels.get(data.get("reason"))
     title = "AORIA RH — " + cause if cause else "AORIA RH — incident de production"
+    if data.get("code") == "quality_answer_flagged":
+        title = "AORIA RH — erreur détectée dans une réponse"
     lines = [
         title,
         "Incident : " + row["id"],
@@ -62,7 +64,8 @@ def slack_message(row, batch=None):
             "Chaque occurrence reste consultable individuellement dans l’administration.",
         ]
     lines += [f"{key} : {value}" for key, value in data.items()]
-    lines.append("Suivi : https://app.aoriarh.fr/admin/incidents")
+    if data.get("code") != "quality_answer_flagged":
+        lines.append("Suivi : https://app.aoriarh.fr/admin/incidents")
     # plain_text prevents mentions, links or formatting supplied by a public client.
     return {
         "text": title + " — incident " + row["id"],

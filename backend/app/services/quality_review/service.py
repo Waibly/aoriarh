@@ -283,6 +283,21 @@ async def run_quality_review(
             logger.warning(
                 "[QUALITY] %d confirmed finding(s) on answer %s", len(confirmed), message.id
             )
+            if not force:  # a backfill must not flood the team with old answers
+                try:
+                    from app.services.quality_review.alerts import notify_confirmed_errors
+
+                    organisation = await db.get(Organisation, conversation.organisation_id)
+                    await notify_confirmed_errors(
+                        organisation_name=organisation.name if organisation else "?",
+                        account_id=organisation.account_id if organisation else None,
+                        answered_at=message.created_at,
+                        findings=confirmed,
+                        message_id=message.id,
+                        conversation_id=conversation.id,
+                    )
+                except Exception:  # the review is saved; an alert failure must not undo it
+                    logger.exception("[QUALITY] Alert failed for answer %s", message.id)
         return review
     except Exception as exc:
         await db.rollback()

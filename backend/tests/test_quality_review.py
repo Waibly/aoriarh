@@ -421,3 +421,78 @@ async def test_admin_lists_confirmed_findings(client, admin_user, regular_user):
     assert len(items) == 1
     assert items[0]["kind"] == "date"
     assert items[0]["organisation_name"] == "TEAM Test"
+
+
+async def test_confirmed_error_alerts_the_team_once(regular_user, monkeypatch):
+    import app.services.quality_review.alerts as alerts
+
+    sent = []
+
+    async def fake_notify(**kwargs):
+        sent.append(kwargs)
+
+    monkeypatch.setattr(alerts, "notify_confirmed_errors", fake_notify)
+    message_id = await _answer(regular_user["email"])
+    client = FakeClient({"findings": [_finding()]}, ["confirmed"])
+    async with session_factory() as db:
+        review = await run_quality_review(
+            db, message_id, config=SHADOW, reviewer=LlmReviewer(client, "gpt-5.2"),
+            article_lookup=_all_present,
+        )
+    assert review.status == "flagged"
+    assert len(sent) == 1
+    assert len(sent[0]["findings"]) == 1
+    assert sent[0]["message_id"] == message_id
+
+
+async def test_backfill_does_not_alert(regular_user, monkeypatch):
+    import app.services.quality_review.alerts as alerts
+
+    sent = []
+
+    async def fake_notify(**kwargs):
+        sent.append(kwargs)
+
+    monkeypatch.setattr(alerts, "notify_confirmed_errors", fake_notify)
+    message_id = await _answer(regular_user["email"])
+    client = FakeClient({"findings": [_finding()]}, ["confirmed"])
+    async with session_factory() as db:
+        review = await run_quality_review(
+            db, message_id, force=True, config=SHADOW, reviewer=LlmReviewer(client, "gpt-5.2"),
+            article_lookup=_all_present,
+        )
+    assert review.status == "flagged"
+    assert sent == []
+
+
+async def test_alert_failure_keeps_the_review(regular_user, monkeypatch):
+    import app.services.quality_review.alerts as alerts
+
+    async def broken_notify(**kwargs):
+        raise RuntimeError("slack down")
+
+    monkeypatch.setattr(alerts, "notify_confirmed_errors", broken_notify)
+    message_id = await _answer(regular_user["email"])
+    client = FakeClient({"findings": [_finding()]}, ["confirmed"])
+    async with session_factory() as db:
+        review = await run_quality_review(
+            db, message_id, config=SHADOW, reviewer=LlmReviewer(client, "gpt-5.2"),
+            article_lookup=_all_present,
+        )
+    assert review.status == "flagged"
+
+
+def test_alert_email_names_the_client_and_the_error():
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from app.services.quality_review.alerts import admin_link, alert_email
+
+    finding = SimpleNamespace(kind="conclusion", explanation="La formule donne 18 JRA.",
+                              answer_excerpt="aucun JRA n'est dû")
+    link = admin_link("acc-1", "Ange")
+    subject, html = alert_email("Ange", datetime(2026, 12, 13, 21, 23, tzinfo=UTC), [finding], link)
+    assert "Ange" in subject
+    assert "Conclusion" in html and "18 JRA" in html and "aucun JRA" in html
+    assert "13/12/2026 à 22 h 23" in html
+    assert "account_name=Ange" in link
