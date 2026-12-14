@@ -40,7 +40,9 @@ source_quote reprend alors le passage de la décision qui montre ce qu'elle a r�
 jugé et pourquoi ;
 - contradiction : une affirmation contredite par le texte d'une source ;
 - conclusion : un verdict (oui/non, droit/pas de droit, obligatoire/facultatif) contraire \
-à la règle des sources.
+à la règle des sources, y compris quand la réponse abandonne la conclusion d'une réponse \
+précédente de l'assistant (échanges précédents) que la règle des sources soutenait, sans \
+fait nouveau, parce que l'utilisateur a contesté.
 
 Ne signale JAMAIS : une imprécision, une omission, une nuance manquante, le style, une \
 formulation prudente, une affirmation simplement non sourcée, une interprétation \
