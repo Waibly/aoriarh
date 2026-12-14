@@ -22,7 +22,7 @@ from app.models.conversation import Message
 from app.models.document import Document
 from app.models.organisation import Organisation
 from app.models.user import User
-from app.observability.streams import observe_stream
+from app.observability.streams import observe_stream, run_detached
 from app.rag.agent import (
     _SOURCE_TYPE_LABELS,
     RAGAgent,
@@ -1717,8 +1717,6 @@ async def chat_stream(
                         timeout=RAG_SLOW_NOTICE,
                         return_when=asyncio.FIRST_COMPLETED,
                     )
-                    if await request.is_disconnected():
-                        return
                     if progress_task in done:
                         current_step = progress_task.result()
                         progress_task = None
@@ -1941,9 +1939,6 @@ async def chat_stream(
             # 4. Stream LLM generation
             yield _sse_event("chat_status", {"step": "Rédaction de la réponse…"})
 
-            if await request.is_disconnected():
-                return
-
             full_answer = ""
             generation_metrics = {}
             rag_trace.search_plan_usage["generation_metrics"] = generation_metrics
@@ -1988,9 +1983,6 @@ async def chat_stream(
                     idle_timeout=RAG_TIMEOUT_STREAM_IDLE,
                     slow_notice=RAG_SLOW_NOTICE,
                 ):
-                    if await request.is_disconnected():
-                        logger.info("Client disconnected during streaming")
-                        return
                     if kind == "slow":
                         yield _sse_event(
                             "chat_status",
@@ -2242,7 +2234,7 @@ async def chat_stream(
             yield _sse_event("chat_error", stream_error_payload(exc))
 
     return StreamingResponse(
-        observe_stream(sse_generator(), request),
+        run_detached(observe_stream(sse_generator(), request)),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
