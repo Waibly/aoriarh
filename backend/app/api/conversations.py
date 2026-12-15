@@ -23,6 +23,7 @@ from app.models.document import Document
 from app.models.organisation import Organisation
 from app.models.user import User
 from app.observability.streams import observe_stream, run_detached
+from app.rag import deep_analysis
 from app.rag.agent import (
     _SOURCE_TYPE_LABELS,
     RAGAgent,
@@ -1180,6 +1181,56 @@ LONG_DOCUMENT_NOTICE_BYTES = 8_000
 _LONG_DOCUMENT_NOTICE = "Analyse du document : un document long peut prendre 1 à 2 minutes."
 
 
+_DEEP_STEP = "Analyse approfondie du document…"
+
+
+async def _await_deep_analysis(deep_task, rag_trace):
+    """Attend l'analyse approfondie en tenant l'écran informé. Une erreur ou un délai
+    dépassé laisse le circuit normal s'appliquer : rien n'est perdu."""
+    if not deep_task.done():
+        yield _sse_event("chat_status", {"step": _DEEP_STEP})
+    while not deep_task.done():
+        done, _ = await asyncio.wait({deep_task}, timeout=RAG_SLOW_NOTICE)
+        if not done:
+            yield _sse_event("chat_status", {"step": _DEEP_STEP})
+    if deep_task.cancelled():
+        rag_trace.search_plan_validation["deep_analysis"] = {"status": "cancelled"}
+        return
+    exc = deep_task.exception()
+    if exc is not None:
+        logger.warning("Deep analysis skipped: %s", type(exc).__name__)
+        rag_trace.search_plan_validation["deep_analysis"] = {
+            "status": "error",
+            "error": type(exc).__name__,
+        }
+
+
+def _merge_deep_sources(results, documents, deep, rag_trace):
+    """Pièces de la conversation d'abord (inchangées), puis les sources de l'analyse
+    approfondie à la place des références de la recherche habituelle."""
+    task = (rag_trace.search_plan or {}).get("document_task")
+    if rag_trace.error or not task:
+        rag_trace.search_plan_validation["deep_analysis"] = {"status": "not_applicable"}
+        return results
+    selected = {str(d["document_id"]) for d in documents}
+    case_results = [r for r in results if r.document_id in selected]
+    seen = {(r.document_id, r.chunk_index) for r in case_results}
+    legal = [r for r in deep["sources"] if (r.document_id, r.chunk_index) not in seen]
+    if not legal:
+        rag_trace.search_plan_validation["deep_analysis"] = {
+            "status": "no_sources",
+            **deep["trace"],
+        }
+        return results
+    task["action"] = "documents_and_law"
+    task["objective"] = (
+        f"{task.get('objective') or ''}\n\n## Analyse approfondie préparée (données de travail : "
+        f"la demande reste prioritaire)\n{deep['objective']}"
+    ).strip()
+    rag_trace.search_plan_validation["deep_analysis"] = {"status": "applied", **deep["trace"]}
+    return case_results + legal
+
+
 def _long_document_attached(documents: list[dict], new_references: list | None) -> bool:
     new_ids = {
         str(ref["document_id"] if isinstance(ref, dict) else ref.document_id)
@@ -1554,6 +1605,7 @@ async def chat_stream(
                     continue
                 _carried_seen.add(key)
                 carried_raw.append(src)
+        deep_task: asyncio.Future | None = None
         try:
             # 2a. INTENT ROUTER (Step -1 du pipeline) — court-circuite le RAG
             # pour les meta-questions (capabilities, sources, scope, internals,
@@ -1657,7 +1709,8 @@ async def chat_stream(
             # 2b. Send status: analyzing
             initial_perf["first_status"] = (time.perf_counter() - t_total) * 1000
             first_status = {"step": "Prise en compte de votre situation…"}
-            if _long_document_attached(documents, data.document_references):
+            long_document = _long_document_attached(documents, data.document_references)
+            if long_document:
                 first_status["notice"] = _LONG_DOCUMENT_NOTICE
             yield _sse_event("chat_status", first_status)
 
@@ -1704,6 +1757,31 @@ async def chat_stream(
             progress_queue: asyncio.Queue[str] = asyncio.Queue()
             progress_task = None
             current_step = "Prise en compte de votre situation…"
+            if long_document and deep_analysis.enabled():
+
+                async def deep_search(query):
+                    found, _, _ = await legal_context(query)
+                    return found
+
+                deep_task = asyncio.ensure_future(
+                    asyncio.wait_for(
+                        deep_analysis.prepare_deep_analysis(
+                            agent.llm,
+                            query=data.message,
+                            documents=documents,
+                            org_context=org_context,
+                            legal_search=deep_search,
+                            cost_ctx={
+                                "organisation_id": str(conversation.organisation_id),
+                                "user_id": str(user.id),
+                                "context_id": str(question_id),
+                                "is_replay": False,
+                            },
+                            document_chars=sum(len(d["text"]) for d in documents),
+                        ),
+                        timeout=deep_analysis.TIMEOUT_S,
+                    )
+                )
             ctx_task = asyncio.ensure_future(
                 prepare_conversation_context(
                     agent,
@@ -1891,6 +1969,14 @@ async def chat_stream(
 
             if conversation.dossier_id:
                 await service.get_conversation(conversation.id, user, include_messages=False)
+
+            if deep_task is not None:
+                async for event in _await_deep_analysis(deep_task, rag_trace):
+                    yield event
+                deep = deep_task.result() if not deep_task.cancelled() else None
+                deep = deep if isinstance(deep, dict) else None
+                if deep is not None and documents:
+                    results = _merge_deep_sources(results, documents, deep, rag_trace)
 
             if documents:
                 # Recheck current ACL/version after the potentially long legal search.
@@ -2251,6 +2337,9 @@ async def chat_stream(
             from app.services.chat_errors import stream_error_payload
 
             yield _sse_event("chat_error", stream_error_payload(exc))
+        finally:
+            if deep_task is not None and not deep_task.done():
+                deep_task.cancel()
 
     return StreamingResponse(
         run_detached(observe_stream(sse_generator(), request)),

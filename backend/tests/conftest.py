@@ -19,6 +19,9 @@ limiter.enabled = False
 # et crée de faux contacts dans la liste de prod à chaque run de pytest.
 settings.brevo_api_key = ""
 settings.brevo_list_id = 0
+# Pas d'appel de modèle réel dans les tests : ces étapes ont leurs propres tests.
+settings.rag_offtopic_filter_enabled = False
+settings.deep_analysis_enabled = False
 
 
 @pytest.fixture(autouse=True)
