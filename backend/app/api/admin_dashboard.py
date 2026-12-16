@@ -244,9 +244,9 @@ async def get_dashboard(
     failed_24h = len(hard_failures)
 
     # --- LLM model ---
-    import app.rag.config as rag_config
+    from app.rag.active_model import get_generation_model
 
-    current_model = rag_config.LLM_MODEL
+    current_model = await get_generation_model()
 
     # --- Quality health (last 7 days) ---
     msgs_q = await db.execute(

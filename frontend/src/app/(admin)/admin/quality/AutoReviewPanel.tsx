@@ -66,6 +66,13 @@ const SCOPE_LABELS: Record<Scope, string> = {
   paying: "Clients payants uniquement",
   all: "Toutes les réponses, équipe comprise",
 };
+// Doit suivre la liste acceptée par le backend (platform_settings.reviewer_model).
+const REVIEWER_MODELS = [
+  { id: "gpt-6-luna", label: "GPT-6 Luna" },
+  { id: "gpt-5.6-terra", label: "GPT-5.6 Terra" },
+  { id: "gpt-5.2", label: "GPT-5.2" },
+  { id: "gpt-5", label: "GPT-5" },
+];
 const CHECK_LABELS: Record<keyof ReviewSettings["checks"], string> = {
   arithmetic: "Montants (recalcul des opérations)",
   citations: "Articles du Code du travail cités introuvables",
@@ -259,9 +266,9 @@ export function AutoReviewPanel({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {["gpt-5.2", "gpt-5.6-terra", "gpt-5", "gpt-5-mini"].map((m) => (
-                    <SelectItem key={m} value={m}>
-                      {m}
+                  {REVIEWER_MODELS.map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {m.label}
                     </SelectItem>
                   ))}
                 </SelectContent>

@@ -501,18 +501,7 @@ async def update_pricing(
 
 
 # --- LLM Model Switch ---
-
-AVAILABLE_MODELS = [
-    {
-        "id": "gpt-5.6-terra",
-        "label": "GPT-5.6 Terra",
-        "input_1m": 2.00,
-        "output_1m": 12.00,
-    },
-    {"id": "gpt-5-mini", "label": "GPT-5 Mini", "input_1m": 0.25, "output_1m": 2.00},
-    {"id": "gpt-5.2", "label": "GPT-5.2", "input_1m": 1.75, "output_1m": 14.00},
-    {"id": "gpt-5", "label": "GPT-5", "input_1m": 1.25, "output_1m": 10.00},
-]
+# Le choix est partagé par tous les processus via Redis : voir app/rag/active_model.py.
 
 
 class LlmModelInfo(BaseModel):
@@ -524,58 +513,15 @@ class LlmModelUpdate(BaseModel):
     model: str
 
 
-_REDIS_LLM_KEY = "aoriarh:llm_model"
-
-
-async def _get_redis():
-    """Get async Redis connection."""
-    import redis.asyncio as aioredis
-
-    from app.core.config import settings
-
-    return aioredis.from_url(settings.redis_url, decode_responses=True)
-
-
-async def _get_active_model() -> str:
-    """Read active model from Redis, fallback to config default."""
-    try:
-        r = await _get_redis()
-        model = await r.get(_REDIS_LLM_KEY)
-        await r.aclose()
-        if model:
-            return model
-    except Exception:
-        pass
-    from app.rag.config import LLM_MODEL
-
-    return LLM_MODEL
-
-
-async def _set_active_model(model: str) -> None:
-    """Persist active model in Redis + update runtime config."""
-    import app.rag.config as rag_config
-
-    rag_config.LLM_MODEL = model
-    try:
-        r = await _get_redis()
-        await r.set(_REDIS_LLM_KEY, model)
-        await r.aclose()
-    except Exception:
-        logger.warning("Failed to persist LLM model to Redis")
-
-
 @router.get("/llm-model", response_model=LlmModelInfo)
 async def get_llm_model(
     _user: User = Depends(require_role(["admin"])),
 ) -> LlmModelInfo:
     """Return the current LLM model and available options."""
-    model = await _get_active_model()
-    # Also sync runtime config in case it drifted
-    import app.rag.config as rag_config
+    from app.rag.active_model import AVAILABLE_MODELS, get_generation_model
 
-    rag_config.LLM_MODEL = model
     return LlmModelInfo(
-        current_model=model,
+        current_model=await get_generation_model(use_cache=False),
         available_models=AVAILABLE_MODELS,
     )
 
@@ -585,14 +531,24 @@ async def set_llm_model(
     body: LlmModelUpdate,
     _user: User = Depends(require_role(["admin"])),
 ) -> LlmModelInfo:
-    """Switch the active LLM model at runtime. Persisted in Redis."""
-    valid_ids = {m["id"] for m in AVAILABLE_MODELS}
-    if body.model not in valid_ids:
-        from fastapi import HTTPException
+    """Switch the answer model for every process. Persisted in Redis."""
+    from fastapi import HTTPException
 
+    from app.rag.active_model import (
+        AVAILABLE_MODEL_IDS,
+        AVAILABLE_MODELS,
+        set_generation_model,
+    )
+
+    if body.model not in AVAILABLE_MODEL_IDS:
         raise HTTPException(status_code=400, detail=f"Modèle inconnu: {body.model}")
-
-    await _set_active_model(body.model)
+    try:
+        await set_generation_model(body.model)
+    except Exception as exc:
+        logger.exception("LLM model switch failed")
+        raise HTTPException(
+            status_code=503, detail="Changement non enregistré, réessayez dans un instant."
+        ) from exc
     logger.info("LLM model switched to: %s", body.model)
 
     return LlmModelInfo(

@@ -16,6 +16,7 @@ import app.rag.config as rag_config
 from app.core.config import settings
 from app.rag import offtopic_filter
 from app.rag.access_filter import build_org_access_filter, set_current_territoire
+from app.rag.active_model import get_generation_model
 from app.rag.chronology import ChronologyRequest
 from app.rag.config import (
     CCN_FLOOR_TOP,
@@ -782,7 +783,7 @@ class RAGAgent:
 
         trace = RagTrace(
             query_original=search_plan.query_original if search_plan is not None else query,
-            model=rag_config.LLM_MODEL,
+            model=await get_generation_model(),
         )
         self._retrieval_trace = trace
         search_plan_trace: SearchPlan
@@ -1126,7 +1127,7 @@ class RAGAgent:
         """Stream the LLM generation token by token (buffered).
 
         `model_override` force le modèle de génération pour cet appel (défaut
-        None = rag_config.LLM_MODEL). Utilisé par la démo publique pour
+        None = modèle actif choisi dans l'admin). Utilisé par la démo publique pour
         verrouiller son modèle indépendamment du modèle actif en production.
 
         `carried_sources` : sources mobilisées lors des tours précédents de la
@@ -1134,7 +1135,7 @@ class RAGAgent:
         ré-injectées pour que le modèle puisse enchaîner sur ce qu'il vient de
         citer sans avoir à le rechercher.
         """
-        gen_model = model_override or rag_config.LLM_MODEL
+        gen_model = model_override or await get_generation_model()
         t_start = time.perf_counter()
         context = self._build_context(results, document_task_context=document_task_context)
         user_content = self._build_user_message(

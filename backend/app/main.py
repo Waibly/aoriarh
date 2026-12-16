@@ -182,11 +182,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             logger.exception("Demo seeding failed — public demo may be unavailable")
     # Sync LLM model from Redis (persisted by admin switch)
     try:
-        import app.rag.config as rag_config
-        from app.api.admin_costs import _get_active_model
+        from app.rag.active_model import get_generation_model
 
-        model = await _get_active_model()
-        rag_config.LLM_MODEL = model
+        model = await get_generation_model(use_cache=False)
         logger.info("LLM model loaded from Redis: %s", model)
     except Exception:
         logger.info("LLM model: using default from config")
