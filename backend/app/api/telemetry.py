@@ -15,7 +15,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, require_role, security_scheme
+from app.models.account import Account
+from app.models.account_member import AccountMember
 from app.models.user import User
+from app.observability.alerts import classify
 from app.observability.store import capture, connection, enabled, get_state
 
 router = APIRouter()
@@ -168,13 +171,28 @@ async def receive_incident(
 async def list_incidents(
     state: Literal["pending", "failed", "delivered"] | None = None,
     offset: int = Query(default=0, ge=0),
+    account_id: uuid.UUID | None = None,
     _user=Depends(require_role(["admin"])),
     db: AsyncSession = Depends(get_db),
 ):
     if not enabled():
         return {"configured": False, "items": [], "counts": {}}
+    where, args = (" AND state=?", [state]) if state else ("", [])
+    if account_id is not None:
+        # One client's problems over 30 days: its members' incidents plus the
+        # incidents recorded against the account itself (quality alerts).
+        members = await db.execute(
+            select(AccountMember.user_id).where(AccountMember.account_id == account_id)
+        )
+        owner = await db.execute(select(Account.owner_id).where(Account.id == account_id))
+        ids = {str(u) for u in members.scalars()} | {str(u) for u in owner.scalars()}
+        marks = ",".join("?" for _ in ids) or "NULL"
+        where += (
+            " AND created>=? AND (json_extract(payload, '$.account_id')=?"
+            " OR json_extract(payload, '$.user_id') IN (" + marks + "))"
+        )
+        args += [time.time() - 30 * 86400, str(account_id), *ids]
     with connection() as incident_db:
-        where, args = (" AND state=?", [state]) if state else ("", [])
         rows = incident_db.execute(
             "SELECT * FROM incidents WHERE "
             + APP_ONLY
@@ -203,6 +221,8 @@ async def list_incidents(
         users = {str(row.id): {"name": row.full_name, "email": row.email} for row in result}
     for item in items:
         item["user"] = users.get(item["payload"].get("user_id"))
+        alert = classify(item["payload"])
+        item["alert"] = {"level": alert.level, "title": alert.title, "what": alert.what}
     return {
         "configured": True,
         "counts": counts,

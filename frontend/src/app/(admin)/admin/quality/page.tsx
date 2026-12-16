@@ -208,8 +208,9 @@ function QualityPageContent() {
       : "any"
   );
 
+  // ?message_id= opens one answer directly (link from a Slack or e-mail alert).
   const [selectedMessageId, setSelectedMessageId] = useState<string | null>(
-    null
+    searchParams.get("message_id")
   );
   const [activeTab, setActiveTab] = useState("conversations");
   const [sandboxReplayMessageId, setSandboxReplayMessageId] = useState<

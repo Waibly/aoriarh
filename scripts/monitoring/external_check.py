@@ -5,6 +5,7 @@ No LLM call, no user content. Slack delivery retries only technical failures.
 """
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -39,6 +40,31 @@ def send_slack(text):
     return False
 
 
+RUNS = 'https://github.com/Waibly/aoriarh/actions/workflows/availability.yml'
+SLACK_ID = re.compile(r'^[UW][A-Z0-9]{5,20}$')
+
+
+def mention(person):
+    value = os.environ.get('AORIA_SLACK_MENTION_' + person.upper(), '').strip()
+    return '<@' + value + '>' if SLACK_ID.fullmatch(value) else '*' + person + '*'
+
+
+def failure_text(failures, still_failing):
+    """Plain French first, technical names last. Mentions only on the first failure."""
+    technical = 'Technique : ' + ', '.join(failures) + ' · ' + RUNS
+    public = [f for f in failures if f != 'incident_delivery']
+    if public:
+        people = '' if still_failing else '\n' + mention('Vanessa') + ' ' + mention('David')
+        title = ('🔴 *L’application ne répond toujours pas*' if still_failing
+                 else '🔴 *L’application ne répond plus*')
+        return (title + people + '\nVue de l’extérieur, l’application ou la démo ne répond pas : '
+                'les clients sont sans doute bloqués. David regarde. Si un client appelle : '
+                '« incident en cours, retour dans quelques minutes ».\n' + technical)
+    people = '' if still_failing else '\n' + mention('David')
+    return ('🔵 *Les alertes Slack ne partent plus*' + people + '\nLa surveillance interne '
+            'ne répond pas : un problème pourrait ne pas être signalé.\n' + technical)
+
+
 def main():
     failures = []
     checks = {**CHECKS, 'incident_delivery': ('https://api.aoriarh.fr/api/v1/telemetry/health',None,200)}
@@ -51,10 +77,12 @@ def main():
         if not success:
             failures.append(name)
     if failures:
-        send_slack('🔴 AORIA RH — contrôle extérieur en échec : '+', '.join(failures)+'. Consulter GitHub Actions : https://github.com/Waibly/aoriarh/actions/workflows/availability.yml')
+        send_slack(failure_text(failures, os.environ.get('PREVIOUS_CONCLUSION') == 'failure'))
         return 1
     if os.environ.get('PREVIOUS_CONCLUSION') == 'failure':
-        if not send_slack('🟢 AORIA RH — les contrôles extérieurs répondent à nouveau. Ce contrôle ne valide pas une génération IA.'):
+        if not send_slack('✅ *L’application répond de nouveau.*\n'
+                          'Les contrôles extérieurs répondent à nouveau '
+                          '(ce contrôle ne vérifie pas une vraie réponse IA).'):
             return 1
     if not os.environ.get('AORIA_SLACK_WEBHOOK_URL'):
         print('Checks passed, but external Slack delivery is not configured.')

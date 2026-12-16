@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { AlertTriangle, Bell, RefreshCw } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { INCIDENT_LEVELS, type IncidentAlert } from "@/lib/incident-levels";
 import {
   AdminEmptyState,
   AdminLoadError,
@@ -24,6 +25,7 @@ type Incident = {
   last_error: string | null;
   payload: Record<string, string | number | boolean>;
   user?: { name: string; email: string } | null;
+  alert?: IncidentAlert;
 };
 type Result = {
   configured: boolean;
@@ -45,6 +47,12 @@ const DELIVERY: Record<string, string> = {
   delivered: "Accepté par Slack",
   failed: "Échec d’envoi",
   pending: "En attente",
+  ignored: "Non envoyé",
+};
+const SKIPPED: Record<string, string> = {
+  summary_only: "Alerte normale : comptée dans le résumé du matin",
+  client_connectivity_not_notified: "Connexion coupée côté client : non envoyée",
+  duplicate_sync_notification: "Doublon d’une synchronisation déjà signalée",
 };
 
 export default function IncidentsPage() {
@@ -148,8 +156,17 @@ export default function IncidentsPage() {
               <Card key={item.id} className="gap-3 border py-4 shadow-none">
                 <CardHeader>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <CardTitle className="text-sm">
-                      {CODES[String(item.payload.code)] ||
+                    <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
+                      {item.alert && (
+                        <Badge
+                          variant="outline"
+                          className={INCIDENT_LEVELS[item.alert.level].className}
+                        >
+                          {INCIDENT_LEVELS[item.alert.level].label}
+                        </Badge>
+                      )}
+                      {item.alert?.title ||
+                        CODES[String(item.payload.code)] ||
                         item.payload.code ||
                         "Événement technique"}
                     </CardTitle>
@@ -242,7 +259,8 @@ export default function IncidentsPage() {
               >
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium">
-                    {CODES[String(item.payload.code)] ||
+                    {item.alert?.title ||
+                      CODES[String(item.payload.code)] ||
                       item.payload.code ||
                       "Événement"}
                   </p>
@@ -251,8 +269,10 @@ export default function IncidentsPage() {
                     {item.attempts} tentative(s)
                   </p>
                   {item.last_error && (
-                    <p className="text-destructive mt-2 text-xs break-words">
-                      {item.last_error}
+                    <p
+                      className={`mt-2 text-xs break-words ${item.state === "ignored" ? "text-muted-foreground" : "text-destructive"}`}
+                    >
+                      {SKIPPED[item.last_error] || item.last_error}
                     </p>
                   )}
                 </div>

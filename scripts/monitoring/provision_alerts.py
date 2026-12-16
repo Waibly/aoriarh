@@ -7,6 +7,7 @@ protégé pour activer Slack. Sans cette variable, seules les règles sont insta
 import base64
 import json
 import os
+import re
 import subprocess
 import urllib.error
 import urllib.request
@@ -53,9 +54,9 @@ def definitions():
         ('aoria-incidents-persistence', 'Incidents : écriture locale impossible', 'Loki',
          'sum(count_over_time({service=~"backend|worker"} |= "aoria_incident_persistence_failed" [5m])) or vector(0)',
          '0s', 'Vérifier le volume des incidents et l’espace disque.'),
-        ('aoria-public-probe', 'Application : sonde en échec', 'Prometheus',
+        ('aoria-public-probe', 'L’application ne répond plus normalement', 'Prometheus',
          '(1 - aoria_public_probe_success{check!="homepage"}) or absent(aoria_public_probe_success{check!="homepage"})',
-         '1m', 'Une page de l’application, la santé API ou le contrat de la démo ne répond plus comme attendu.'),
+         '1m', 'Une page de l’application ou la démo ne répond plus comme prévu : des clients peuvent être bloqués. David regarde. Si un client appelle : « incident en cours, retour dans quelques minutes ».'),
         ('aoria-probe-missing', 'Surveillance publique : sonde indisponible', 'Prometheus',
          '(1 - up{job="public-probe"}) or absent(up{job="public-probe"}) or (time() - aoria_public_probe_timestamp_seconds > bool 180)',
          '1m', 'La sonde publique est indisponible ou ses mesures ont plus de trois minutes.'),
@@ -68,10 +69,28 @@ def definitions():
         ('aoria-api-errors', 'API : erreur serveur', 'Loki',
          'sum(count_over_time({service="backend"} | json | event="http_request" | status >= 500 | path !~ "/api/v1/public/tools/.*" [5m])) or vector(0)',
          '0s', 'Une requête API a reçu une erreur HTTP 5xx.'),
-        ('aoria-backend-down', 'API : backend indisponible', 'Prometheus',
+        ('aoria-backend-down', 'L’application est inaccessible', 'Prometheus',
          'max without (service) ((1 - up{job="backend"}) or absent(up{job="backend"}))',
-         '1m', 'Prometheus ne peut plus joindre le backend AORIA.'),
+         '1m', 'Le serveur de l’application ne répond plus : les clients ne peuvent ni se connecter ni poser de question. David regarde. Si un client appelle : « incident en cours, retour dans quelques minutes ».'),
     ]
+
+
+# Rules a non-technical reader must see at once. Everything else is for the developer.
+URGENT = {'aoria-backend-down', 'aoria-public-probe'}
+SLACK_ID = re.compile(r'^[UW][A-Z0-9]{5,20}$')
+
+
+def mentions(*people):
+    ids = [os.environ.get('AORIA_SLACK_MENTION_' + p, '').strip() for p in people]
+    return ','.join(i for i in ids if SLACK_ID.fullmatch(i))
+
+
+# Same look as the application's own Slack alerts: level emoji, plain title, then text.
+TITLE = ('{{ if eq .Status "resolved" }}✅ Rétabli : {{ .CommonAnnotations.summary }}'
+         '{{ else }}{{ if eq .CommonLabels.audience "urgent" }}🔴{{ else }}🔵{{ end }} '
+         '{{ .CommonAnnotations.summary }}{{ end }}')
+TEXT = ('{{ if eq .Status "resolved" }}C’est revenu à la normale.'
+        '{{ else }}{{ .CommonAnnotations.description }}{{ end }}')
 
 
 def main():
@@ -95,7 +114,8 @@ def main():
         rule = {'uid': uid, 'title': title, 'folderUID': 'aoria-operations',
                 'ruleGroup': 'AORIA public service', 'orgID': 1, 'condition': 'B',
                 'for': duration, 'noDataState': 'Alerting', 'execErrState': 'Alerting',
-                'labels': {'service': 'aoriarh', 'severity': 'critical'},
+                'labels': {'service': 'aoriarh', 'severity': 'critical',
+                           'audience': 'urgent' if uid in URGENT else 'tech'},
                 'annotations': {'summary': title, 'description': description},
                 'isPaused': False, 'data': [
                     {'refId': 'A', 'relativeTimeRange': {'from': 600, 'to': 0},
@@ -111,17 +131,25 @@ def main():
         return
     if not webhook.startswith('https://hooks.slack.com/services/'):
         raise RuntimeError('Le webhook doit être une URL entrante Slack officielle.')
-    points = api('/api/v1/provisioning/contact-points')
-    point = {'uid': 'aoria-slack', 'name': 'AORIA Slack', 'type': 'slack',
-             'disableResolveMessage': False, 'settings': {'url': webhook}}
-    exists = any(p['uid'] == point['uid'] for p in points)
-    api('/api/v1/provisioning/contact-points' + ('/aoria-slack' if exists else ''),
-        point, 'PUT' if exists else 'POST')
+    points = {p['uid'] for p in api('/api/v1/provisioning/contact-points')}
+    receivers = [('aoria-slack', 'AORIA Slack', 'urgent', mentions('VANESSA', 'DAVID')),
+                 ('aoria-slack-tech', 'AORIA Slack technique', 'tech', mentions('DAVID'))]
+    for uid, name, _audience, mention_users in receivers:
+        settings = {'url': webhook, 'title': TITLE, 'text': TEXT}
+        if mention_users:
+            settings['mentionUsers'] = mention_users
+        point = {'uid': uid, 'name': name, 'type': 'slack',
+                 'disableResolveMessage': False, 'settings': settings}
+        api('/api/v1/provisioning/contact-points' + ('/' + uid if uid in points else ''),
+            point, 'PUT' if uid in points else 'POST')
     policy = api('/api/v1/provisioning/policies')
-    routes = [r for r in policy.get('routes', []) if r.get('receiver') != 'AORIA Slack']
-    routes.append({'receiver': 'AORIA Slack', 'object_matchers': [['service', '=', 'aoriarh']],
-                   'group_by': ['alertname'], 'group_wait': '10s', 'group_interval': '5m',
-                   'repeat_interval': '1h'})
+    names = {r[1] for r in receivers}
+    routes = [r for r in policy.get('routes', []) if r.get('receiver') not in names]
+    for _uid, name, audience, _mentions in receivers:
+        routes.append({'receiver': name,
+                       'object_matchers': [['service', '=', 'aoriarh'], ['audience', '=', audience]],
+                       'group_by': ['alertname'], 'group_wait': '10s', 'group_interval': '5m',
+                       'repeat_interval': '1h'})
     policy['routes'] = routes
     api('/api/v1/provisioning/policies', policy, 'PUT')
     print('Routage Slack installé pour AORIA ; tester la réception avant de conclure.')

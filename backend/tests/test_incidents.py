@@ -23,6 +23,7 @@ from app.observability.streams import observe_stream
 @pytest.fixture
 def spool(tmp_path, monkeypatch):
     monkeypatch.setenv("INCIDENT_DB", str(tmp_path / "incidents.sqlite3"))
+    monkeypatch.delenv("POSTGRES_HOST", raising=False)
     telemetry._buckets.clear()
     token = store.context.set(None)
     yield
@@ -426,10 +427,9 @@ async def test_cancelled_job_remains_visible(spool):
 async def test_slack_groups_occurrences_but_keeps_individual_records(spool):
     for number in range(281):
         store.capture(
-            "http_error",
+            "python_error",
             source="backend",
-            status=404,
-            location="unmatched_route",
+            location="app.services.example",
             request_id=str(uuid.uuid4()),
         )
     with store.connection() as db:
@@ -444,7 +444,7 @@ async def test_slack_groups_occurrences_but_keeps_individual_records(spool):
         assert await deliver_one(client, "https://hooks.slack.com/services/test")
         assert not await deliver_one(client, "https://hooks.slack.com/services/test")
     assert len(messages) == 1
-    assert "Occurrences regroupées : 281" in messages[0]["blocks"][0]["text"]["text"]
+    assert "(281 fois)" in messages[0]["blocks"][0]["text"]["text"]
     assert len(records()) == 281
     assert all(row["state"] == "delivered" and row["attempts"] == 1 for row in records())
 
@@ -492,9 +492,9 @@ async def test_slack_batch_failure_preserves_each_incident_retry_budget(spool):
 @pytest.mark.parametrize(
     "reason,label",
     [
-        ("provider_quota_exhausted", "Crédits OpenAI épuisés"),
-        ("provider_rate_limited", "Limite de débit du service IA atteinte"),
-        ("server_error", "Erreur technique du service IA"),
+        ("provider_quota_exhausted", "Plus personne ne peut poser de question"),
+        ("provider_rate_limited", "Le service d’IA est saturé"),
+        ("server_error", "Le service d’IA a répondu en erreur"),
     ],
 )
 async def test_server_and_browser_share_one_incident_with_cause(spool, reason, label):
@@ -633,7 +633,7 @@ async def test_old_site_backlog_is_never_delivered_but_app_errors_are(spool):
         assert await deliver_one(client, "https://hooks.slack.com/services/test")
         assert not await deliver_one(client, "https://hooks.slack.com/services/test")
     assert len(messages) == 1
-    assert "Crédits OpenAI épuisés" in messages[0]["text"]
+    assert "Plus personne ne peut poser de question" in messages[0]["text"]
     assert sorted(r["state"] for r in records()) == ["delivered", "ignored", "ignored"]
 
 
@@ -733,10 +733,43 @@ async def test_browser_connectivity_is_recorded_but_not_sent_to_slack(spool):
     async with AsyncClient(transport=httpx.MockTransport(accept)) as client:
         while await deliver_one(client, "https://hooks.slack.com/services/test"):
             pass
-    sent = " ".join(m["blocks"][0]["text"]["text"] for m in messages)
+    sent = json.dumps(messages, ensure_ascii=False)
     assert len(messages) == 2
-    assert "react_error" in sent and "status : 502" in sent
+    assert "code=react_error" in sent and "status=502" in sent
     assert "network_error" not in sent and "ui_error" not in sent
     states = {json.loads(r["payload"])["code"]: (r["state"], r["last_error"]) for r in records()}
     assert states["network_error"] == ("ignored", "client_connectivity_not_notified")
     assert states["ui_error"] == ("ignored", "client_connectivity_not_notified")
+
+
+async def test_admin_lists_one_clients_problems_with_plain_titles(
+    client, regular_user, second_user, admin_user, spool
+):
+    from app.core.security import decode_access_token
+    from app.models.account import Account
+    from tests.conftest import test_session_factory
+
+    owner = decode_access_token(regular_user["token"])["sub"]
+    other = decode_access_token(second_user["token"])["sub"]
+    from sqlalchemy import select
+
+    async with test_session_factory() as session:
+        account_id = await session.scalar(
+            select(Account.id).where(Account.owner_id == uuid.UUID(owner))
+        )
+    assert account_id is not None
+    store.capture("stream_error", source="app", user_id=owner, request_id=str(uuid.uuid4()))
+    store.capture("stream_error", source="app", user_id=other, request_id=str(uuid.uuid4()))
+    store.capture("quality_answer_flagged", source="worker", account_id=str(account_id),
+                  message_id=str(uuid.uuid4()))
+    response = await client.get(
+        f"/api/v1/telemetry/admin/incidents?account_id={account_id}",
+        headers={"Authorization": "Bearer " + admin_user["token"]},
+    )
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert sorted(i["alert"]["title"] for i in items) == [
+        "Erreur confirmée dans une réponse",
+        "Une réponse s’est arrêtée en cours de route",
+    ]
+    assert {i["alert"]["level"] for i in items} == {"urgent", "client"}

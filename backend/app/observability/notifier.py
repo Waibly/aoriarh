@@ -8,12 +8,14 @@ import asyncio
 import json
 import os
 import time
+import uuid
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 
 import httpx
 
+from app.observability import alerts
 from app.observability.store import capture, connection, get_state, set_state
 
 MAX_ATTEMPTS = 8
@@ -31,6 +33,7 @@ GROUP_FIELDS = (
     "job_name",
     "sync_type",
     "release",
+    "user_id",
 )
 GROUP_SQL = (
     "json_array("
@@ -39,38 +42,134 @@ GROUP_SQL = (
 )
 
 
-def slack_message(row, batch=None):
-    data = json.loads(row["payload"])
-    labels = {
-        "provider_quota_exhausted": "Crédits OpenAI épuisés",
-        "provider_rate_limited": "Limite de débit du service IA atteinte",
-        "server_error": "Erreur technique du service IA",
-    }
-    cause = labels.get(data.get("reason"))
-    title = "AORIA RH — " + cause if cause else "AORIA RH — incident de production"
-    if data.get("code") == "quality_answer_flagged":
-        title = "AORIA RH — erreur détectée dans une réponse"
-    lines = [
-        title,
-        "Incident : " + row["id"],
-        "Date UTC : " + datetime.fromtimestamp(row["created"], UTC).isoformat(),
-    ]
-    if batch and len(batch) > 1:
-        lines += [
-            f"Occurrences regroupées : {len(batch)}",
-            "Dernière occurrence UTC : "
-            + datetime.fromtimestamp(batch[-1]["created"], UTC).isoformat(),
-            "Détail ci-dessous : premier incident du groupe.",
-            "Chaque occurrence reste consultable individuellement dans l’administration.",
-        ]
-    lines += [f"{key} : {value}" for key, value in data.items()]
-    if data.get("code") != "quality_answer_flagged":
-        lines.append("Suivi : https://app.aoriarh.fr/admin/incidents")
-    # plain_text prevents mentions, links or formatting supplied by a public client.
+def slack_message(row, batch=None, who=None):
+    """Kept as the notifier's entry point; wording lives in app.observability.alerts."""
+    return alerts.slack_message(row, batch, who)
+
+
+async def _pg():
+    import asyncpg
+
+    return await asyncpg.connect(
+        host=os.environ["POSTGRES_HOST"],
+        port=int(os.environ.get("POSTGRES_PORT", "5432")),
+        user=os.environ["POSTGRES_USER"],
+        password=os.environ["POSTGRES_PASSWORD"],
+        database=os.environ["POSTGRES_DB"],
+        timeout=5,
+        command_timeout=10,
+    )
+
+
+async def _user_identity(db, user_id):
+    row = await db.fetchrow(
+        """SELECT u.full_name, u.email, (u.role = 'admin' OR u.staff_role IS NOT NULL) AS staff,
+                  a.id AS account_id, a.name AS account_name, a.plan
+           FROM users u
+           LEFT JOIN account_members am ON am.user_id = u.id
+           LEFT JOIN accounts a ON a.id = am.account_id OR a.owner_id = u.id
+           WHERE u.id = $1
+           ORDER BY (a.owner_id = u.id) DESC NULLS LAST
+           LIMIT 1""",
+        user_id,
+    )
+    if row is None:
+        return {}
+    organisation = await db.fetchval(
+        """SELECT o.name FROM memberships m JOIN organisations o ON o.id = m.organisation_id
+           WHERE m.user_id = $1 ORDER BY m.created_at LIMIT 1""",
+        user_id,
+    )
     return {
-        "text": title + " — incident " + row["id"],
-        "blocks": [{"type": "section", "text": {"type": "plain_text", "text": "\n".join(lines)}}],
+        "name": row["full_name"],
+        "email": row["email"],
+        "staff": bool(row["staff"]),
+        "account_id": str(row["account_id"]) if row["account_id"] else None,
+        "account_name": row["account_name"],
+        "plan": row["plan"],
+        "organisation": organisation or row["account_name"],
     }
+
+
+async def resolve_identity(payload, db=None):
+    """Names for the Slack message, read at send time: the outbox stores only IDs.
+
+    Best effort: any failure returns what is known so far and the alert still goes out.
+    """
+    if not os.environ.get("POSTGRES_HOST"):
+        return {}
+    who = {}
+    own = db is None
+    try:
+        if own:
+            db = await _pg()
+        user_id = payload.get("user_id")
+        organisation_id = payload.get("organisation_id")
+        if payload.get("message_id"):
+            row = await db.fetchrow(
+                "SELECT c.user_id, c.organisation_id FROM messages m "
+                "JOIN conversations c ON c.id = m.conversation_id WHERE m.id = $1",
+                uuid.UUID(payload["message_id"]),
+            )
+            if row:
+                user_id = user_id or str(row["user_id"])
+                organisation_id = str(row["organisation_id"]) if row["organisation_id"] else None
+            who["kinds"] = sorted(
+                {
+                    r["kind"]
+                    for r in await db.fetch(
+                        "SELECT kind FROM quality_findings "
+                        "WHERE message_id = $1 AND validation = 'confirmed'",
+                        uuid.UUID(payload["message_id"]),
+                    )
+                }
+            )
+        if payload.get("document_id") and not organisation_id:
+            value = await db.fetchval(
+                "SELECT organisation_id FROM documents WHERE id = $1",
+                uuid.UUID(payload["document_id"]),
+            )
+            organisation_id = str(value) if value else None
+        if user_id:
+            who.update(await _user_identity(db, uuid.UUID(user_id)))
+        if organisation_id:
+            row = await db.fetchrow(
+                "SELECT o.name, o.account_id, a.name AS account_name, a.plan FROM organisations o "
+                "LEFT JOIN accounts a ON a.id = o.account_id WHERE o.id = $1",
+                uuid.UUID(organisation_id),
+            )
+            if row:
+                who["organisation_id"] = organisation_id
+                who["organisation"] = row["name"]
+                who.setdefault("account_id", str(row["account_id"]) if row["account_id"] else None)
+                who.setdefault("account_name", row["account_name"])
+                who.setdefault("plan", row["plan"])
+    except Exception:
+        print("aoria_notifier_identity_failed", flush=True)
+    finally:
+        if own and db is not None:
+            await db.close()
+    return who
+
+
+def route_normal_incidents():
+    """Expected noise is kept for the admin page and the summary, never sent alone."""
+    with connection() as db:
+        rows = db.execute(
+            "SELECT id, payload FROM incidents WHERE state='pending' LIMIT 2000"
+        ).fetchall()
+        quiet = [
+            r["id"]
+            for r in rows
+            if alerts.classify(json.loads(r["payload"])).level == alerts.NORMAL
+        ]
+        for start in range(0, len(quiet), 500):
+            chunk = quiet[start : start + 500]
+            db.execute(
+                "UPDATE incidents SET state='ignored', last_error='summary_only' "
+                "WHERE state='pending' AND id IN (" + ",".join("?" for _ in chunk) + ")",
+                chunk,
+            )
 
 
 # Browser-side connectivity loss (sleep/wake, Wi-Fi, tab resumed, restart during a
@@ -98,6 +197,7 @@ def exclude_site_incidents():
 
 async def deliver_one(client, webhook):
     exclude_site_incidents()
+    route_normal_incidents()
     # Worker and watchdog retain separate evidence, but one sync run only needs
     # one notification. Keep the earliest record as the durable delivery owner.
     with connection() as db:
@@ -137,8 +237,9 @@ async def deliver_one(client, webhook):
             "ORDER BY i.created LIMIT ?",
             (now, now - 2, row["group_key"], MAX_BATCH),
         ).fetchall()
+    who = await resolve_identity(json.loads(row["payload"]))
     try:
-        response = await client.post(webhook, json=slack_message(row, batch))
+        response = await client.post(webhook, json=slack_message(row, batch, who))
         success = response.status_code == 200 and response.text.strip() == "ok"
         retryable = response.status_code == 429 or response.status_code >= 500
         error = "http_" + str(response.status_code)
@@ -181,21 +282,67 @@ async def deliver_one(client, webhook):
     return True
 
 
+DIGEST_HOUR = 9
+DAYS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+MONTHS = (
+    "janvier", "février", "mars", "avril", "mai", "juin",
+    "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+)
+
+
+async def send_digest(client, webhook, now=None):
+    """Once a day at 9:00 Paris time: yesterday in a few lines, even when all is well."""
+    local = datetime.fromtimestamp(now or time.time(), UTC).astimezone(alerts.PARIS)
+    today = local.date().isoformat()
+    if local.hour < DIGEST_HOUR or get_state("digest_last") == today:
+        return False
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    yesterday = midnight - timedelta(days=1)
+    with connection() as db:
+        rows = [
+            json.loads(r[0])
+            for r in db.execute(
+                "SELECT payload FROM incidents WHERE created>=? AND created<? "
+                "AND COALESCE(json_extract(payload, '$.source'), '') != 'site'",
+                (yesterday.timestamp(), midnight.timestamp()),
+            )
+        ]
+    who_by_user = {}
+    users = {
+        p["user_id"]
+        for p in rows
+        if p.get("user_id") and alerts.classify(p).level == alerts.CLIENT
+    }
+    if users and os.environ.get("POSTGRES_HOST"):
+        db = None
+        try:
+            db = await _pg()
+            for user_id in users:
+                who_by_user[user_id] = await resolve_identity({"user_id": user_id}, db)
+        except Exception:
+            print("aoria_notifier_digest_identity_failed", flush=True)
+        finally:
+            if db is not None:
+                await db.close()
+    label = f"{DAYS[yesterday.weekday()]} {yesterday.day} {MONTHS[yesterday.month - 1]}"
+    try:
+        response = await client.post(webhook, json=alerts.digest_message(label, rows, who_by_user))
+        sent = response.status_code == 200
+    except (httpx.TransportError, httpx.TimeoutException):
+        sent = False
+    if sent:
+        set_state("digest_last", today)
+    else:
+        # Retry in ten minutes rather than every loop turn.
+        set_state("digest_retry_at", time.time() + 600)
+    return sent
+
+
 async def documentary_watchdog():
     """Monitor results and close orphaned sync states beyond the worker timeout."""
-    import asyncpg
-
     since = get_state("watchdog_cursor", time.time())
     now = time.time()
-    db = await asyncpg.connect(
-        host=os.environ["POSTGRES_HOST"],
-        port=int(os.environ.get("POSTGRES_PORT", "5432")),
-        user=os.environ["POSTGRES_USER"],
-        password=os.environ["POSTGRES_PASSWORD"],
-        database=os.environ["POSTGRES_DB"],
-        timeout=5,
-        command_timeout=10,
-    )
+    db = await _pg()
     try:
         # Overlap prevents transaction/scan races. Stable keys prevent repeat delivery.
         cutoff = datetime.fromtimestamp(since - 300, UTC)
@@ -411,6 +558,8 @@ async def main():
                         )
                 if webhook:
                     await deliver_one(client, webhook)
+                    if time.time() >= get_state("digest_retry_at", 0):
+                        await send_digest(client, webhook)
             except Exception:
                 print("aoria_notifier_loop_failed", flush=True)
             await asyncio.sleep(1.1)

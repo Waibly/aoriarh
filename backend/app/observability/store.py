@@ -43,6 +43,9 @@ FIELDS = {
     "visibility",
     "operation",
     "identity_status",
+    "message_id",
+    "conversation_id",
+    "account_id",
 }
 SAFE = re.compile(r"^[a-zA-Z0-9_./:{}@\[\]()-]{1,180}$")
 

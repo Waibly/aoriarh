@@ -1,7 +1,7 @@
 """Warn the team when the automated review confirms an error in an answer.
 
 Two channels, both best effort (an alert failure never fails the review):
-- Slack, through the incident pipeline (the notifier owns the webhook);
+- Slack, through the incident pipeline (the notifier owns the webhook and the wording);
 - an e-mail to the admin address.
 Only confirmed findings alert: the reviewer's unconfirmed doubts stay in the admin page.
 """
@@ -30,8 +30,11 @@ _KIND_LABELS = {
 }
 
 
-def admin_link(account_id, organisation_name) -> str:
-    query = urlencode({"account_id": str(account_id or ""), "account_name": organisation_name or ""})
+def admin_link(account_id, organisation_name, message_id=None) -> str:
+    params = {"account_id": str(account_id or ""), "account_name": organisation_name or "", "days": "30"}
+    if message_id:
+        params["message_id"] = str(message_id)
+    query = urlencode(params)
     return f"{settings.frontend_url.rstrip('/')}/admin/quality?{query}"
 
 
@@ -61,20 +64,20 @@ def alert_email(organisation_name, answered_at, findings, link) -> tuple[str, st
 
 async def notify_confirmed_errors(*, organisation_name, account_id, answered_at, findings,
                                   message_id, conversation_id) -> None:
-    link = admin_link(account_id, organisation_name)
+    link = admin_link(account_id, organisation_name, message_id)
     try:
         from app.observability.store import capture
 
+        # Only identifiers: the outbox drops free text. The notifier reads the
+        # organisation, the client and the confirmed error types at send time.
         capture(
             "quality_answer_flagged",
             key=f"quality:{message_id}",
-            organisation=organisation_name,
-            erreurs=len(findings),
-            types=", ".join(sorted({_KIND_LABELS.get(f.kind, f.kind or "?") for f in findings})),
-            reponse_heure_paris=answered_at.astimezone(_PARIS).strftime("%d/%m %H:%M"),
+            source="worker",
+            account_id=str(account_id) if account_id else None,
             conversation_id=str(conversation_id),
             message_id=str(message_id),
-            lien=link,
+            items_failed=len(findings),
         )
     except Exception:
         logger.exception("[QUALITY] Slack alert failed for answer %s", message_id)
