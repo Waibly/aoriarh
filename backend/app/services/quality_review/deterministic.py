@@ -58,22 +58,31 @@ def normalize_article(letter: str, number: str, suffix: str) -> str:
     return f"{letter.upper()}{number}{re.sub(r'[‑–]', '-', suffix)}"
 
 
-def labour_code_citations(answer: str) -> dict[str, str]:
-    """Articles cited as Code du travail articles, with the sentence citing them.
+def labour_code_sentences(answer: str) -> list[tuple[str, list[str]]]:
+    """Each sentence citing Code du travail articles, with those articles, in order.
 
     A sentence naming another code (sécurité sociale, commerce…) without naming the
     Code du travail is left out: its articles may legitimately be absent from our base.
     """
-    found: dict[str, str] = {}
+    out: list[tuple[str, list[str]]] = []
     protected = _ABBREVIATION.sub(lambda m: m.group(0).rstrip() + _JOINER, answer)
     for sentence in _SENTENCE_END.split(protected):
         if not sentence.strip():
             continue
         if _OTHER_CODE.search(sentence) and not _LABOUR_CODE.search(sentence):
             continue
-        for match in _ARTICLE.finditer(sentence):
-            ref = normalize_article(*match.groups())
-            found.setdefault(ref, sentence.replace(_JOINER, " ").strip())
+        refs = [normalize_article(*m.groups()) for m in _ARTICLE.finditer(sentence)]
+        if refs:
+            out.append((sentence.replace(_JOINER, " ").strip(), list(dict.fromkeys(refs))))
+    return out
+
+
+def labour_code_citations(answer: str) -> dict[str, str]:
+    """Articles cited as Code du travail articles, with the first sentence citing them."""
+    found: dict[str, str] = {}
+    for sentence, refs in labour_code_sentences(answer):
+        for ref in refs:
+            found.setdefault(ref, sentence)
             if len(found) >= _MAX_ARTICLES:
                 return found
     return found

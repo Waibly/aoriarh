@@ -87,6 +87,10 @@ export function MessageList({
             sources={streamingSources}
           />
         )}
+        {/* A check after the text (cited articles): the answer is written, not yet final. */}
+        {showStreaming && streamingStatus && (
+          <StatusIndicator step={streamingStatus} />
+        )}
       </div>
     </ScrollArea>
   );

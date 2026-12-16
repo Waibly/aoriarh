@@ -2192,6 +2192,52 @@ async def chat_stream(
                     "arithmetic_corrections": arithmetic_errors,
                 }
                 logger.warning("Answer arithmetic corrected: %s", arithmetic_errors)
+            # Same principle for the cited articles: a sentence attributing to an article
+            # what its official text does not say gets a correction appended.
+            from app.rag import citation_check
+
+            if (
+                citation_check.enabled()
+                and not stream_dead
+                and not generation_interrupted
+                and citation_check.has_claims(full_answer)
+            ):
+                yield _sse_event("chat_status", {"step": "Vérification des articles cités…"})
+                try:
+                    from app.rag.qdrant_store import COLLECTION_NAME, get_qdrant_client
+
+                    citation_sources = [(r.text, r.article_nums) for r in results] + [
+                        (src.get("full_text") or src.get("excerpt") or "", src.get("article_nums"))
+                        for src in (carried_sources or [])
+                    ]
+                    unsupported = await citation_check.find_unsupported_citations(
+                        agent.llm,
+                        full_answer,
+                        citation_sources,
+                        index_lookup=citation_check.qdrant_article_text(
+                            get_qdrant_client(), COLLECTION_NAME
+                        ),
+                        cost_ctx={
+                            "organisation_id": str(conversation.organisation_id),
+                            "user_id": str(user.id),
+                            "context_id": str(question_id),
+                            "is_replay": False,
+                        },
+                    )
+                except Exception:
+                    logger.exception("Answer citation check failed")
+                    unsupported = []
+                if unsupported:
+                    notice = citation_check.correction_notice(unsupported)
+                    full_answer += notice
+                    yield _sse_event("chat_delta", {"content": notice})
+                    rag_trace.search_plan = {
+                        **(rag_trace.search_plan or {}),
+                        "citation_corrections": unsupported,
+                    }
+                    logger.warning(
+                        "Answer citation corrected: %s", [i["articles"] for i in unsupported]
+                    )
             t_stream_done = time.perf_counter()
             if stream_dead or generation_interrupted:
                 rag_trace.search_plan = {

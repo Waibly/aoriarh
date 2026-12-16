@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     document_extraction_enabled: bool = True
     # Retrait du hors sujet évident parmi les sources avant la rédaction (coupure : false).
     rag_offtopic_filter_enabled: bool = True
+    # Vérification des articles cités après la rédaction, note si erreur nette (coupure : false).
+    rag_citation_check_enabled: bool = True
     # Analyse approfondie d'une pièce longue jointe à la question (coupure : false).
     deep_analysis_enabled: bool = True
     storage_recovery_enabled: bool = False
