@@ -6,6 +6,10 @@ EMBEDDING_MODEL = settings.voyage_embedding_model
 # Génération de la réponse finale (étape lourde) : piloté par settings.
 LLM_MODEL = settings.llm_model
 LLM_REASONING_EFFORT = settings.llm_reasoning_effort
+# Rédactions (courrier, note de service, lettre, avenant…) repérées par le
+# préparateur : modèle plus solide que le modèle courant. Test du 16/12/2026 :
+# Luna juste sur le fond pour les questions, Terra plus complet pour un écrit long.
+DRAFTING_MODEL = "gpt-5.6-terra"
 # Planificateur compact de recherche (nom conservé pour les consommateurs existants).
 EXPAND_MODEL = "gpt-5-mini"
 # Préparateur conversationnel, distinct des recherches compactes.

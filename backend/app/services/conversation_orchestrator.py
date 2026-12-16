@@ -298,6 +298,8 @@ class PreparedConversation:
     references: list[dict]
     generate_without_sources: bool = False
     case_context: dict | None = None
+    # Le préparateur a classé au moins une demande de ce tour en rédaction.
+    drafting: bool = False
 
 
 async def plan_conversation(
@@ -1537,4 +1539,6 @@ async def prepare_conversation_context(
         references=current_references,
         generate_without_sources=generate_without_sources,
         case_context=generation_case_context,
+        drafting=applicable_plan is not None
+        and any(task.task_type == "drafting" for task in applicable_plan.case_tasks),
     )

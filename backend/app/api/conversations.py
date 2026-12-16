@@ -29,6 +29,7 @@ from app.rag.agent import (
     RAGAgent,
 )
 from app.rag.config import (
+    DRAFTING_MODEL,
     RAG_SLOW_NOTICE,
     RAG_TIMEOUT_STREAM_IDLE,
 )
@@ -2047,6 +2048,12 @@ async def chat_stream(
             full_answer = ""
             generation_metrics = {}
             rag_trace.search_plan_usage["generation_metrics"] = generation_metrics
+            # Rédaction demandée : modèle dédié, quel que soit le modèle actif.
+            drafting_model = DRAFTING_MODEL if prepared_context.drafting else None
+            if drafting_model:
+                rag_trace.model = drafting_model
+                rag_trace.search_plan_usage["generation_model"] = drafting_model
+                rag_trace.search_plan_usage["generation_model_reason"] = "drafting"
             stream_dead = False
             generation_interrupted = False
             try:
@@ -2068,6 +2075,7 @@ async def chat_stream(
                         ),
                         condensed_query=reformulated,
                         carried_sources=carried_sources or None,
+                        model_override=drafting_model,
                         case_context=prepared_context.case_context,
                         generation_metrics=generation_metrics,
                         answer_format=(
