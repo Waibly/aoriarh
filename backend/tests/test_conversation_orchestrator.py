@@ -316,6 +316,47 @@ async def test_successful_branch_survives_failure_or_later_document_read(dossier
         assert prepared.case_context["branches"][1]["status"] == "search_retrieval_error"
 
 
+@pytest.mark.parametrize("failure", ["raised", "reported"])
+async def test_every_search_failed_returns_the_technical_error(dossier, failure):
+    """No generated text about a failed search: the API shows its fixed message."""
+    conv, _ = await conversation(dossier)
+    message = Message(conversation_id=conv.id, role="user", content="Nouvelles règles IA ?")
+    dossier.db.add(message)
+    await dossier.db.commit()
+    search = (
+        AsyncMock(side_effect=RuntimeError())
+        if failure == "raised"
+        else AsyncMock(return_value=([], "Q", RagTrace(error="search_retrieval_error")))
+    )
+    prepared = await prepare_conversation_context(
+        planner(
+            plan(
+                [
+                    action(
+                        "search_legal",
+                        "law",
+                        query="Nouvelles règles IA ?",
+                        legal_search=task_payload("documents_and_law")["legal_search"],
+                    )
+                ]
+            )
+        ),
+        db=dossier.db,
+        conversation=conv,
+        user=dossier.user,
+        query=message.content,
+        references=[],
+        documents=[],
+        document_continuity="",
+        history=[],
+        model="test",
+        source_message_id=message.id,
+        legal_search=search,
+    )
+    assert prepared.results == []
+    assert prepared.trace.error == "search_retrieval_error"
+
+
 async def test_open_task_is_explicitly_replaced_and_answer_is_audited(dossier):
     conv, _ = await conversation(dossier)
     service = CaseFileService(dossier.db)

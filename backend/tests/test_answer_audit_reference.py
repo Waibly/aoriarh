@@ -48,6 +48,7 @@ from app.rag.config import (
 from app.rag.qdrant_store import COLLECTION_NAME
 from app.rag.reranker import VoyageReranker
 from app.rag.search import HybridSearch
+from app.services.chat_errors import SEARCH_FAILURE_MESSAGE
 from app.services.conversation_service import ConversationService
 from scripts.audit_answers import PROTOCOL, digest, parse_sse, write_json
 from tests.conftest import test_session_factory as _session_factory
@@ -503,6 +504,19 @@ async def test_capture_http_reference(reference_environment, monkeypatch, scenar
                 raw_plan == event["raw_planner_output"]
                 for event in record["database"]["case_events"]
             )
+        elif scenario.get("fault") == "search":
+            # Every search failed: the user gets the fixed technical message and
+            # nothing is generated about the failure (decision of 17/12/2026,
+            # replacing the forwarding of branch failures to final generation).
+            assert "chat_done" not in record["event_names"]
+            error = next(e["data"] for e in events if e["event"] == "chat_error")
+            assert error["error"] == "search_retrieval_error"
+            assert error["message"] == SEARCH_FAILURE_MESSAGE
+            assert not record["answer"]
+            assert len(record["model_calls"]) == 1
+            assert not record["rerank_calls"]
+            details = next(e["data"] for e in events if e["event"] == "chat_search_details")
+            assert details["warnings"]
         else:
             assert "chat_done" in record["event_names"], response.text
             assert record["answer"] == "".join(RAW_CHUNKS)
@@ -511,15 +525,6 @@ async def test_capture_http_reference(reference_environment, monkeypatch, scenar
             assert len(record["model_calls"]) == 2
             if scenario.get("fault") == "stream":
                 assert any(event["event"] == "chat_warning" for event in events)
-            if scenario.get("fault") == "search":
-                # The orchestrator forwards branch failures to final generation;
-                # retain this contract without endorsing the generated prose.
-                assert record["branch_errors"]
-                assert not record["rerank_calls"]
-                details = next(e["data"] for e in events if e["event"] == "chat_search_details")
-                assert details["warnings"]
-                generation = record["model_calls"][-1]["request"]["messages"][1]["content"]
-                assert '"status":"search_retrieval_error"' in generation
             if scenario.get("history_fixture") == "long_mail":
                 assert (
                     history[-1]["content"]

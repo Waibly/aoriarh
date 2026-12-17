@@ -446,6 +446,22 @@ class IngestionPipeline:
                 )
                 return
 
+            # A passage beyond the embedding/reranking context would be read only
+            # partly when indexed and would make every search that meets it fail.
+            # The document stays in error; its previous chunks remain served.
+            import tiktoken
+
+            from app.rag.config import MAX_INDEXED_CHUNK_TOKENS
+
+            guard_encoder = tiktoken.get_encoding("cl100k_base")
+            for index, chunk in enumerate(chunks):
+                chunk_tokens = len(guard_encoder.encode(chunk, disallowed_special=()))
+                if chunk_tokens > MAX_INDEXED_CHUNK_TOKENS:
+                    raise ValueError(
+                        f"Passage n° {index} trop long ({chunk_tokens} tokens, "
+                        f"limite {MAX_INDEXED_CHUNK_TOKENS}) : découpage à corriger"
+                    )
+
             chunk_char_lengths = [len(c) for c in chunks]
             total_chars = sum(chunk_char_lengths)
             logger.info(

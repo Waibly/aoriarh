@@ -20,6 +20,11 @@ CONVERSATION_PLANNER_REASONING_EFFORT = "low"
 
 CHUNK_SIZE = 1024
 CHUNK_OVERLAP = 100
+# Plafond d'un passage indexé (tokens cl100k). Voyage compte 10 à 40 % de tokens
+# de plus (mesure du 17/12/2026, le plus sur les tableaux) ; voyage-law-2 lit
+# 16 000 tokens et rerank-3 refuse une paire au-delà de 32 000. Un passage plus
+# long n'est pas indexé : le document passe en erreur, visible dans l'admin.
+MAX_INDEXED_CHUNK_TOKENS = 8000
 
 TOP_K = 20
 RERANK_MODEL = "rerank-3"

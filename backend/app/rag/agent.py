@@ -621,6 +621,30 @@ def _today_fr() -> str:
     return f"{d.day} {_FRENCH_MONTHS[d.month - 1]} {d.year}"
 
 
+def _error_chain(exc: BaseException) -> list[str]:
+    """Readable cause chain of a technical failure, provider message included."""
+    chain: list[str] = []
+    current: BaseException | None = exc
+    seen: set[int] = set()
+    while current is not None and id(current) not in seen and len(chain) < 6:
+        seen.add(id(current))
+        item = f"{type(current).__name__}: {str(current)[:200]}"
+        response = getattr(current, "response", None)
+        body = getattr(response, "text", None) if response is not None else None
+        if isinstance(body, str) and body:
+            item += f" — {body[:300]}"
+        chain.append(item)
+        current = current.__cause__ or current.__context__
+    return chain
+
+
+def _log_retrieval_failure(where: str, exc: BaseException) -> list[str]:
+    """Record a failed search at ERROR level: it reaches the Slack alerts."""
+    chain = _error_chain(exc)
+    logger.error("Search failed (%s): %s", where, " <- ".join(chain))
+    return chain
+
+
 def _report_retrieval_errors(method):
     @wraps(method)
     async def wrapped(self, *args, **kwargs):
@@ -634,6 +658,7 @@ def _report_retrieval_errors(method):
             trace.search_plan_validation.update(
                 status="error",
                 reason=str(exc),
+                cause=_log_retrieval_failure("retrieval", exc),
                 branches=self._branch_diagnostics,
             )
             trace.perf_ms["total"] = (time.perf_counter() - started) * 1000
@@ -723,8 +748,10 @@ class RAGAgent:
             )
             diagnostic.update(status="ok" if results else "empty", candidate_chunks=len(results))
             return results
-        except BaseException:
+        except BaseException as exc:
             diagnostic["status"] = "error"
+            if not isinstance(exc, asyncio.CancelledError):
+                diagnostic["cause"] = _log_retrieval_failure("search", exc)
             raise
 
     async def _fetch_identifiers(self, qdrant, identifiers, **kwargs):
@@ -881,6 +908,9 @@ class RAGAgent:
                 # searches concurrently on the same agent.
                 trace.error = "search_retrieval_error"
                 trace.search_plan_validation["chronology_error"] = str(exc)
+                trace.search_plan_validation["chronology_error_cause"] = _log_retrieval_failure(
+                    "chronology", exc
+                )
                 trace.perf_ms["total"] = (time.perf_counter() - t0) * 1000
                 return [], query, trace
             trace.search_plan_validation["chronology"] = coverage
@@ -1023,8 +1053,8 @@ class RAGAgent:
             selection.update(
                 status="error",
                 reason=("reranker_timeout" if isinstance(exc, TimeoutError) else str(exc)),
+                cause=_log_retrieval_failure("reranking", exc),
             )
-            logger.warning("Search reranking failed: %s", selection["reason"])
             return [], reformulated, trace
         trace.perf_ms["rerank"] = (time.perf_counter() - t2) * 1000
         trace.rerank_results = _serialize_chunks(results, limit=len(results))
@@ -1057,8 +1087,8 @@ class RAGAgent:
             selection.update(
                 status="error",
                 reason=("parent_timeout" if isinstance(exc, TimeoutError) else str(exc)),
+                cause=_log_retrieval_failure("context", exc),
             )
-            logger.warning("Search context assembly failed: %s", selection["reason"])
             return [], reformulated, trace
         results = self._append_instrument_links(results, instrument_links, selection["groups"])
         if results:

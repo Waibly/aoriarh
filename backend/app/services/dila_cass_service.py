@@ -18,6 +18,8 @@ from datetime import date
 import tiktoken
 from lxml import etree
 
+from app.rag.config import MAX_INDEXED_CHUNK_TOKENS
+
 SOURCE_PREFIX = "common/dila/cass/"
 INCA_SOURCE_PREFIX = "common/dila/inca/"
 INCA_RECONCILED_PREFIX = INCA_SOURCE_PREFIX + "reconciled/"
@@ -406,7 +408,13 @@ def topic_scope(topics: tuple[str, ...]) -> str:
     return "review_generic_or_missing_topic"
 
 
-def source_chunks(text: str, *, max_tokens=1024, max_table_tokens=12000) -> list[str]:
+# Room left for the metadata header prepended to each indexed passage.
+_DILA_TABLE_MAX_TOKENS = MAX_INDEXED_CHUNK_TOKENS - 1000
+
+
+def source_chunks(
+    text: str, *, max_tokens=1024, max_table_tokens=_DILA_TABLE_MAX_TOKENS
+) -> list[str]:
     """Partition the whole source exactly; keep tables atomic, without truncation."""
     encoder = tiktoken.get_encoding("cl100k_base")
     table_spans = []

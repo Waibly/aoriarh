@@ -19,7 +19,12 @@ from dataclasses import dataclass, field
 import tiktoken
 
 from app.rag.article_reference import normalize_article_reference
-from app.rag.chunker import contains_markdown_table, force_split_on_boundary
+from app.rag.chunker import (
+    TABLE_ROW_MAX_TOKENS,
+    contains_markdown_table,
+    force_split_on_boundary,
+    split_markdown_table_block,
+)
 from app.rag.config import CHUNK_OVERLAP
 
 # Detect article boundaries both in Markdown sources and in historical JORF
@@ -383,8 +388,13 @@ class ArticleChunker:
         body_limit = max(1, self.chunk_size - cont_prefix_tokens)
         atomic_parts: list[str] = []
         for block in self._split_legal_blocks(text):
-            if self._token_count(block) <= body_limit or contains_markdown_table(block):
+            if self._token_count(block) <= body_limit:
                 atomic_parts.append(block)
+            elif contains_markdown_table(block):
+                # Cut between rows, header repeated on every piece.
+                atomic_parts.extend(
+                    split_markdown_table_block(block, self._enc, body_limit, TABLE_ROW_MAX_TOKENS)
+                )
             else:
                 atomic_parts.extend(
                     force_split_on_boundary(

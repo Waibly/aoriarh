@@ -31,6 +31,7 @@ from app.rag.search_plan import (
 from app.rag.temporal_parameters import user_period_parameters_available
 from app.rag.usage_metrics import usage_details
 from app.services.case_calculation import CalculationSpec, calculate, validate_fact_bindings
+from app.services.chat_errors import SEARCH_TECHNICAL_ERRORS
 from app.services.conversation_document_service import DocumentLegalSearch
 
 logger = logging.getLogger(__name__)
@@ -1200,6 +1201,7 @@ async def prepare_conversation_context(
                         )
                     legal_results, reformulated, legal_trace = outcome
                 except Exception:
+                    logger.exception("Legal search branch failed")
                     branch_results.append(
                         {
                             "action_id": action.id,
@@ -1531,6 +1533,17 @@ async def prepare_conversation_context(
             (b["status"] for b in branch_results if b["status"] in technical_errors),
             final_trace.error,
         )
+        # Every search failed and no task can be answered without it: the user
+        # gets the technical search failure, not a generated text about it.
+        tasks = (generation_case_context or {}).get("tasks") or []
+        if (
+            final_trace.error is None
+            and not current_documents
+            and all(b["status"] in SEARCH_TECHNICAL_ERRORS for b in branch_results)
+            and tasks
+            and all(task.get("status") in {"blocked", "technical_error"} for task in tasks)
+        ):
+            final_trace.error = branch_results[0]["status"]
     return PreparedConversation(
         results=results,
         reformulated=reformulated,
