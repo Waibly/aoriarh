@@ -16,6 +16,7 @@ from datetime import date
 from enum import StrEnum
 from typing import Any
 
+import app.rag.config as rag_config
 from app.rag.chronology import CHRONOLOGY_PROMPT, ChronologyRequest
 from app.rag.decision_period import DECISION_PERIOD_PROMPT, DecisionPeriod
 from app.rag.parent_expansion import detect_identifiers
@@ -663,7 +664,7 @@ async def run_compact_search_planner(
                     },
                 },
                 max_completion_tokens=2400,
-                reasoning_effort="minimal",
+                reasoning_effort=rag_config.EXPAND_REASONING_EFFORT,
             ),
             timeout=timeout_seconds,
         )

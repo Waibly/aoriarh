@@ -433,6 +433,7 @@ SCHEDULES = {
     "run_billing_lifecycle": (None, 9, 0, None),
     "run_data_retention_purge": (None, 10, 0, None),
     "run_emailing_campaigns": (None, None, 0, 60),
+    "run_model_health_check": (None, 8, 15, None),
     "run_jurisprudence_presence_check": ("monthly", 3, 0, None),
     "run_ani_sync": ("monthly", 4, 0, None),
 }

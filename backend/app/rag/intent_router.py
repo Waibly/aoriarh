@@ -16,7 +16,7 @@ Avantages :
 
 Architecture :
 1. Pre-filter regex (rapide, déterministe) pour les patterns évidents
-2. LLM classifier (gpt-5-mini, ~50ms) en fallback pour les cas ambigus
+2. LLM classifier (rag_config.EXPAND_MODEL) en fallback pour les cas ambigus
 3. Templates Python qui lisent la BDD pour les facts (CCNs, sync_logs)
 """
 
@@ -33,6 +33,7 @@ from openai import AsyncOpenAI
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import app.rag.config as rag_config
 from app.services.security_alert_service import (
     EVENT_INSTRUCTION_BYPASS,
     EVENT_PRIVILEGE_CLAIM,
@@ -469,7 +470,7 @@ async def _classify_via_llm(
     """Classify without inventing a replacement intent on failure."""
     try:
         response = await llm.chat.completions.create(
-            model="gpt-5-mini",
+            model=rag_config.EXPAND_MODEL,
             messages=[
                 {"role": "system", "content": _CLASSIFIER_PROMPT},
                 {"role": "user", "content": query},
@@ -477,11 +478,11 @@ async def _classify_via_llm(
             # gpt-5 family rejects max_tokens (exige max_completion_tokens)
             # ET toute temperature ≠ 1 (erreur 400 → le classifieur tombait
             # silencieusement en fallback legal_question sur chaque appel).
-            # 100 tokens : le raisonnement (même "minimal") consomme le budget
+            # 100 tokens : le raisonnement (même "low") consomme le budget
             # de complétion — 30 affamait la sortie JSON.
             max_completion_tokens=100,
             response_format={"type": "json_object"},
-            reasoning_effort="minimal",
+            reasoning_effort=rag_config.EXPAND_REASONING_EFFORT,
         )
         raw = response.choices[0].message.content
         if raw_capture is not None:

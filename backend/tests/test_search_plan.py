@@ -466,7 +466,7 @@ async def test_compact_planner_returns_validated_plan_and_usage():
     schema = call["response_format"]["json_schema"]["schema"]
     assert schema["properties"]["decision_period"] == {"type": "null"}
     assert schema["properties"]["search_queries"]["maxItems"] == plan.query_budget
-    assert call["reasoning_effort"] == "minimal"
+    assert call["reasoning_effort"] == "low"
 
 
 @pytest.mark.asyncio

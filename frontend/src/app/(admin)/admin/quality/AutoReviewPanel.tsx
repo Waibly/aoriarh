@@ -71,7 +71,6 @@ const REVIEWER_MODELS = [
   { id: "gpt-6-luna", label: "GPT-6 Luna" },
   { id: "gpt-5.6-terra", label: "GPT-5.6 Terra" },
   { id: "gpt-5.2", label: "GPT-5.2" },
-  { id: "gpt-5", label: "GPT-5" },
 ];
 const CHECK_LABELS: Record<keyof ReviewSettings["checks"], string> = {
   arithmetic: "Montants (recalcul des opérations)",

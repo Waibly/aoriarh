@@ -43,7 +43,7 @@ class QualityReviewSettings(BaseModel):
     # customers: every answer except to platform staff; paying: active subscriptions only.
     scope: Literal["customers", "paying", "all"] = "customers"
     checks: QualityReviewChecks = Field(default_factory=QualityReviewChecks)
-    reviewer_model: Literal["gpt-6-luna", "gpt-5.6-terra", "gpt-5.2", "gpt-5"] = "gpt-5.2"
+    reviewer_model: Literal["gpt-6-luna", "gpt-5.6-terra", "gpt-5.2"] = "gpt-5.2"
     monthly_budget_usd: float = Field(default=30.0, ge=0, le=1000)
 
 

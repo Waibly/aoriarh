@@ -24,7 +24,6 @@ AVAILABLE_MODELS: list[dict] = [
     {"id": "gpt-6-luna", "label": "GPT-6 Luna", "input_1m": 0.10, "output_1m": 0.50},
     {"id": "gpt-5.6-terra", "label": "GPT-5.6 Terra", "input_1m": 2.00, "output_1m": 12.00},
     {"id": "gpt-5.2", "label": "GPT-5.2", "input_1m": 1.75, "output_1m": 14.00},
-    {"id": "gpt-5", "label": "GPT-5", "input_1m": 1.25, "output_1m": 10.00},
 ]
 AVAILABLE_MODEL_IDS = frozenset(m["id"] for m in AVAILABLE_MODELS)
 

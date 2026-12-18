@@ -10,13 +10,17 @@ LLM_REASONING_EFFORT = settings.llm_reasoning_effort
 # préparateur : modèle plus solide que le modèle courant. Test du 16/12/2026 :
 # Luna juste sur le fond pour les questions, Terra plus complet pour un écrit long.
 DRAFTING_MODEL = "gpt-5.6-terra"
-# Planificateur compact de recherche (nom conservé pour les consommateurs existants).
-EXPAND_MODEL = "gpt-5-mini"
 # Préparateur conversationnel, distinct des recherches compactes.
 CONVERSATION_PLANNER_MODEL = "gpt-6-luna"
 # "low" : plans équivalents sur le banc de 5 questions (nov. 2026), 3-10 s au
 # lieu de 9-28 s en "medium".
 CONVERSATION_PLANNER_REASONING_EFFORT = "low"
+# Planificateur compact de recherche et classifieur d'intention (démo publique,
+# recherche documentaire, bac à sable). gpt-5-mini a été retiré par OpenAI
+# (constaté le 18/12/2026) : même modèle que le préparateur, qui refuse
+# l'effort "minimal" (valeurs : none, low, medium, high, xhigh).
+EXPAND_MODEL = CONVERSATION_PLANNER_MODEL
+EXPAND_REASONING_EFFORT = "low"
 
 CHUNK_SIZE = 1024
 CHUNK_OVERLAP = 100

@@ -10,7 +10,7 @@ Différences avec le chat authentifié (`conversations.chat_stream`) :
     filtre Qdrant existant (`search.py`) ne remonte donc QUE le corpus commun
     (Code du travail, jurisprudence, JORF…) — jamais les docs d'un client ni
     les conventions collectives. C'est le garde-fou de cloisonnement n°1.
-  * Modèle de génération FORCÉ (`demo_llm_model`, gpt-5-mini) pour verrouiller
+  * Modèle de génération FORCÉ (`demo_llm_model`) pour verrouiller
     le coût, indépendamment du modèle prod.
 
 Trois garde-fous anti-abus / anti-coût :
@@ -446,7 +446,7 @@ async def public_ask(
                 sources_dicts = [dataclasses.asdict(s) for s in sources]
                 yield _sse_event("chat_sources", {"sources": sources_dicts})
 
-                # 6. Génération streamée — modèle FORCÉ gpt-5-mini.
+                # 6. Génération streamée — modèle FORCÉ (`demo_llm_model`).
                 yield _sse_event("chat_status", {"step": "Rédaction de la réponse..."})
                 if await request.is_disconnected():
                     return

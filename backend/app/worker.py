@@ -1813,6 +1813,18 @@ async def run_quality_review(ctx: dict, message_id: str) -> dict:
         return {"status": review.status if review else "not_reviewed"}
 
 
+async def run_model_health_check(ctx: dict) -> dict:
+    """Daily real call to every OpenAI model we use or offer (incident 18/12/2026)."""
+    from app.core.database import async_session_factory
+    from app.services.model_health import run_model_checks
+
+    async with async_session_factory() as session:
+        results = await run_model_checks(session)
+    failed = [r.model for r in results if not r.ok]
+    logger.info("Model health check: %d checked, unavailable=%s", len(results), failed)
+    return {"checked": len(results), "unavailable": failed}
+
+
 async def run_emailing_campaigns(ctx: dict) -> None:
     """Hourly job: process active email campaigns and send pending emails."""
     from app.core.database import async_session_factory
@@ -1984,6 +1996,7 @@ class WorkerSettings:
         run_curated_sources_sync,
         run_social_ca_sync,
         run_emailing_campaigns,
+        run_model_health_check,
         # One try: a failed review is recorded as failed, never retried in a loop.
         func(run_quality_review, keep_result=0, max_tries=1, timeout=600),
     ]
@@ -2031,6 +2044,9 @@ class WorkerSettings:
         # sans attendre le prochain passage, l'admin a un bouton « envoyer
         # maintenant » (POST /admin/emailing/run).
         cron(run_emailing_campaigns, minute=0),
+        # Modèles OpenAI : un vrai appel par modèle chaque matin (8h15 UTC), avant
+        # l'arrivée des clients ; un modèle retiré déclenche une alerte Slack.
+        cron(run_model_health_check, hour=8, minute=15),
     ]
     redis_settings = _parse_redis_settings()
     # Borné pour préserver les recherches interactives : chaque ingestion peut

@@ -53,6 +53,7 @@ TECH_TITLES = {
     "python_error": "Erreur dans le code",
     "unhandled_exception": "Erreur serveur non gérée",
     "stream_warning": "Avertissement pendant une réponse",
+    "model_unavailable": "Modèle d’IA indisponible",
     "document_indexation_failed": "Document du corpus non indexé",
     "document_failed": "Document du corpus non indexé",
     "document_stalled": "Document du corpus bloqué en indexation",
@@ -99,6 +100,23 @@ def classify(p: dict) -> Alert:
             "Le contrôle qualité automatique a trouvé une erreur dans une réponse "
             "donnée à ce client.",
             "Relire la réponse. Si l’erreur est réelle, envoyer la correction depuis l’admin.",
+        )
+    if code == "model_unavailable":
+        model = p.get("location") or "inconnu"
+        if reason == "in_use":
+            return Alert(
+                URGENT,
+                "Un modèle d’IA que nous utilisons ne répond plus",
+                f"OpenAI refuse le modèle {model} : les fonctions qui l’utilisent "
+                "échouent (questions, démo, fiches ou contrôle qualité selon le modèle).",
+                "David remplace le modèle dans le code et livre la correction.",
+                for_david=True,
+            )
+        return Alert(
+            TECH,
+            f"Modèle d’IA proposé dans l’admin indisponible : {model}",
+            "OpenAI refuse ce modèle. Il n’est pas utilisé aujourd’hui.",
+            "Ne pas le choisir dans l’admin ; David le retire de la liste.",
         )
     if reason == "provider_quota_exhausted":
         return Alert(

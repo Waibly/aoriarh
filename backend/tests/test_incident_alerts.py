@@ -77,6 +77,8 @@ async def send_all(monkeypatch=None, who=None):
         ({"code": "something_new"}, "tech"),
         ({"code": "stream_error", "reason": "provider_quota_exhausted"}, "urgent"),
         ({"code": "quality_answer_flagged"}, "urgent"),
+        ({"code": "model_unavailable", "reason": "in_use", "location": "gpt-x"}, "urgent"),
+        ({"code": "model_unavailable", "reason": "offered", "location": "gpt-x"}, "tech"),
     ],
 )
 def test_every_incident_gets_a_level(payload, level):

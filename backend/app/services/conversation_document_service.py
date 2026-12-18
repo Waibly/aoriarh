@@ -391,7 +391,7 @@ async def prepare_document_task(
             },
         },
         max_completion_tokens=2400,
-        reasoning_effort="minimal",
+        reasoning_effort="low",
     )
     raw = response.choices[0].message.content or response.choices[0].message.refusal
     trace.router_raw_response = raw
