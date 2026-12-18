@@ -18,6 +18,7 @@ from sqlalchemy.orm import joinedload
 from app.models.ccn import CcnReference, OrganisationConvention
 from app.models.document import Document
 from app.models.membership import Membership
+from app.models.organisation import Organisation
 from app.rag.qdrant_store import COLLECTION_NAME, get_qdrant_client
 
 logger = logging.getLogger(__name__)
@@ -91,6 +92,13 @@ class CcnService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"La convention IDCC {idcc} est déjà installée",
             )
+
+        # Installer une convention vaut déclaration : sans cela, une organisation
+        # inscrite « non soumise à une convention » garderait sa convention
+        # installée mais ignorée par la recherche et par les réponses.
+        org = await self.db.get(Organisation, organisation_id)
+        if org is not None and org.not_subject_to_ccn:
+            org.not_subject_to_ccn = False
 
         org_conv = OrganisationConvention(
             organisation_id=organisation_id,

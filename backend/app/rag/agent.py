@@ -2596,12 +2596,23 @@ class RAGAgent:
                     lines.append(f"- {label} : {value}")
         if not_subject_to_ccn:
             lines.append(
-                "- Convention collective : **aucune** — cette organisation "
-                "n'est pas soumise à une CCN. Réponds en t'appuyant "
-                "sur les sources légales, réglementaires et administratives pertinentes, "
-                "les accords interprofessionnels et la jurisprudence applicable. "
-                "N'invoque aucune CCN ; si la question "
-                "porte explicitement sur une CCN, indique qu'elle ne s'applique pas."
+                "- Convention collective : **aucune** — le profil de cette organisation "
+                "indique qu'elle n'est soumise à aucune convention collective. Réponds en "
+                "t'appuyant sur les sources légales, réglementaires et administratives "
+                "pertinentes, les accords interprofessionnels et la jurisprudence "
+                "applicable. N'invoque aucune convention collective et n'en cite aucune "
+                "disposition, même de mémoire.\n"
+                "  Si l'utilisateur cite une convention collective (nom ou numéro IDCC) ou "
+                "dit que son entreprise en relève, n'affirme pas qu'aucune convention ne "
+                "s'applique : son profil est sans doute incomplet. Termine alors ta réponse "
+                "par ce paragraphe, adapté si besoin : « **Votre convention collective "
+                "n'est pas renseignée.** Votre profil indique qu'aucune convention ne "
+                "s'applique à votre entreprise : cette réponse s'appuie donc uniquement sur "
+                "le Code du travail et les textes généraux. Pour des réponses bien plus "
+                "précises (période d'essai, préavis, indemnités, sanctions…), ajoutez votre "
+                "convention dans **Documents** (menu de gauche), rubrique **Convention "
+                "collective**. » Ne le répète pas s'il figure déjà dans une réponse "
+                "précédente de la conversation."
             )
         territoire_rule = territoire_instruction(org_context.get("territoire"))
         if territoire_rule:
